@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../database/database_helper.dart';
+import '../utils/money.dart';
 import '../utils/recurrence_schedule.dart';
 
 typedef BackupDirectoryProvider = Future<Directory> Function();
@@ -157,7 +158,7 @@ class KyatFlowBackupDocument {
   KyatFlowBackupDocument({required this.generatedAt, required this.snapshot});
 
   static const formatName = 'kyatflow-backup';
-  static const formatVersion = 2;
+  static const formatVersion = 3;
   static const minimumSupportedFormatVersion = 1;
 
   final DateTime generatedAt;
@@ -221,6 +222,7 @@ class KyatFlowBackupDocument {
     final validator = _BackupValidator(
       legacyReference: generatedAt,
       allowLegacyRecurringFields: version == 1,
+      hasUuids: version >= 3,
     );
     final snapshot = validator.snapshot(data);
     return KyatFlowBackupDocument(generatedAt: generatedAt, snapshot: snapshot);
@@ -268,10 +270,46 @@ class _BackupValidator {
   _BackupValidator({
     required this.legacyReference,
     required this.allowLegacyRecurringFields,
+    required this.hasUuids,
   });
 
   final DateTime legacyReference;
   final bool allowLegacyRecurringFields;
+  final bool hasUuids;
+  final _uuids = <String>{};
+
+  String _uuid(Object? raw, String path) {
+    final value = string(raw, path).toLowerCase();
+    if (!RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ).hasMatch(value) ||
+        !_uuids.add(value)) {
+      throw BackupValidationException('Invalid or repeated UUID at $path.');
+    }
+    return value;
+  }
+
+  double _money(Object? raw, String path) {
+    final value = positiveNumber(raw, path);
+    try {
+      final rounded = Money.positiveMinor(value) / 100;
+      if (hasUuids && value != rounded) {
+        throw BackupValidationException('Invalid monetary precision at $path.');
+      }
+      return rounded;
+    } on ArgumentError {
+      throw BackupValidationException('Unsupported monetary value at $path.');
+    }
+  }
+
+  int _timestamp(Object? raw, String path) {
+    final value = integer(raw, path);
+    if (value < -8640000000000000 || value > 8640000000000000) {
+      throw BackupValidationException('Invalid date at $path.');
+    }
+    return value;
+  }
+
   final _categoryIds = <int>{};
   final _categoryTypes = <int, String>{};
 
@@ -341,10 +379,11 @@ class _BackupValidator {
     }
     return {
       'id': positiveInteger(row['id'], '$path.id'),
-      'amount': positiveNumber(row['amount'], '$path.amount'),
+      if (hasUuids) 'uuid': _uuid(row['uuid'], '$path.uuid'),
+      'amount': _money(row['amount'], '$path.amount'),
       'type': type,
       'category_id': categoryId,
-      'timestamp': integer(row['timestamp'], '$path.timestamp'),
+      'timestamp': _timestamp(row['timestamp'], '$path.timestamp'),
       'note': note,
     };
   }
@@ -364,7 +403,7 @@ class _BackupValidator {
     return {
       'id': positiveInteger(row['id'], '$path.id'),
       'category_id': categoryId,
-      'amount_limit': positiveNumber(row['amount_limit'], '$path.amount_limit'),
+      'amount_limit': _money(row['amount_limit'], '$path.amount_limit'),
       'month': month,
       'year': year,
       'alert_percentage': alert,
@@ -398,7 +437,7 @@ class _BackupValidator {
     }
     final firstDue = firstDueValue == null
         ? (lastExecuted as int?) ?? legacyReference.millisecondsSinceEpoch
-        : integer(firstDueValue, '$path.first_due');
+        : _timestamp(firstDueValue, '$path.first_due');
     final nextDue = nextDueValue == null
         ? lastExecuted == null
               ? firstDue
@@ -407,7 +446,13 @@ class _BackupValidator {
                   frequency,
                   anchor: DateTime.fromMillisecondsSinceEpoch(firstDue),
                 ).millisecondsSinceEpoch
-        : integer(nextDueValue, '$path.next_due');
+        : _timestamp(nextDueValue, '$path.next_due');
+    if (lastExecuted != null &&
+        nextDue <= _timestamp(lastExecuted, '$path.last_executed')) {
+      throw BackupValidationException(
+        '$path.next_due must follow last_executed.',
+      );
+    }
     if (nextDue < firstDue) {
       throw BackupValidationException(
         '$path.next_due must not be before first_due.',
@@ -426,7 +471,8 @@ class _BackupValidator {
     return {
       'id': positiveInteger(row['id'], '$path.id'),
       'name': nonEmptyString(row['name'], '$path.name'),
-      'amount': positiveNumber(row['amount'], '$path.amount'),
+      if (hasUuids) 'uuid': _uuid(row['uuid'], '$path.uuid'),
+      'amount': _money(row['amount'], '$path.amount'),
       'category_id': categoryId,
       'type': type,
       'frequency': frequency,

@@ -15,14 +15,10 @@ final _budgetRevisionProvider = StreamProvider.autoDispose<int>((ref) {
   return ref.watch(budgetRepositoryProvider).changes;
 });
 
-final _transactionRevisionProvider = StreamProvider.autoDispose<int>((ref) {
-  return ref.watch(transactionRepositoryProvider).changes;
-});
-
 final monthlyBudgetProgressProvider = FutureProvider.autoDispose
     .family<List<BudgetProgress>, DateTime>((ref, activeMonth) async {
       ref.watch(_budgetRevisionProvider);
-      ref.watch(_transactionRevisionProvider);
+      ref.watch(transactionRevisionProvider);
       return ref
           .watch(budgetRepositoryProvider)
           .getMonthlyProgress(activeMonth);
@@ -30,7 +26,7 @@ final monthlyBudgetProgressProvider = FutureProvider.autoDispose
 
 final monthlyBudgetIncomeProvider = FutureProvider.autoDispose
     .family<double, DateTime>((ref, activeMonth) async {
-      ref.watch(_transactionRevisionProvider);
+      ref.watch(transactionRevisionProvider);
       final summary = await ref
           .watch(transactionRepositoryProvider)
           .getMonthlyCashFlow(activeMonth);

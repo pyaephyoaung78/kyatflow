@@ -53,8 +53,8 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                         SizedBox(height: 7),
                         Text(
                           'A Kyat Flow backup contains your categories, '
-                          'transactions, budgets, and recurring rules. Save it '
-                          'somewhere safe before reinstalling or changing phones.',
+                          'transactions, budgets, and recurring rules. Anyone with '
+                          'the file can read it. Keep a copy somewhere safe.',
                           style: AppTheme.caption,
                         ),
                       ],
@@ -148,8 +148,8 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       final result = await ref
           .read(kyatFlowBackupServiceProvider)
           .restore(backup, mode: mode);
-      _invalidateFinanceData();
       if (!mounted) return;
+      _invalidateFinanceData();
       await _showRestoreComplete(result);
     } catch (_) {
       if (mounted) {

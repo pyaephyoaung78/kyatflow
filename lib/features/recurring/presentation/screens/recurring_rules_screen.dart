@@ -156,14 +156,17 @@ class RecurringRulesScreen extends ConsumerWidget {
   ) async {
     HapticFeedback.selectionClick();
     try {
+      final catchUp = active
+          ? await _chooseResume(context, rule.nextDue)
+          : false;
+      if (!context.mounted || catchUp == null) return;
       await ref
           .read(recurringRuleRepositoryProvider)
-          .setActive(rule.id, active: active);
-      if (active) {
+          .setActive(rule.id, active: active, catchUp: catchUp);
+      if (active && context.mounted) {
         await RecurringTransactionService(
           databaseHelper: ref.read(databaseHelperProvider),
         ).executeDueTransactions();
-        _invalidateTransactionViews(ref);
       }
     } catch (_) {
       if (!context.mounted) return;
@@ -688,6 +691,14 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
         final nextDue = scheduleChanged
             ? _nextDueAfterScheduleChange(existing)
             : existing.nextDue;
+        final catchUp = !existing.isActive && _isActive
+            ? await _chooseResume(context, nextDue)
+            : false;
+        if (!mounted) return;
+        if (catchUp == null) {
+          setState(() => _saving = false);
+          return;
+        }
         await repository.edit(
           RecurringRule(
             id: existing.id,
@@ -702,13 +713,13 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
             isActive: _isActive,
             note: note.isEmpty ? null : note,
           ),
+          catchUp: catchUp,
         );
       }
-      if (_isActive) {
+      if (_isActive && mounted) {
         await RecurringTransactionService(
           databaseHelper: ref.read(databaseHelperProvider),
         ).executeDueTransactions();
-        _invalidateTransactionViews(ref);
       }
       if (mounted) Navigator.pop(context, true);
     } catch (_) {
@@ -865,9 +876,32 @@ class _MoneyInputFormatter extends TextInputFormatter {
   ) => _pattern.hasMatch(newValue.text) ? newValue : oldValue;
 }
 
-void _invalidateTransactionViews(WidgetRef ref) {
-  ref.invalidate(transactionStateProvider);
-  ref.invalidate(dashboardStateProvider);
-  ref.invalidate(ledgerStateProvider);
-  ref.invalidate(analyticsStateProvider);
+Future<bool?> _chooseResume(BuildContext context, DateTime nextDue) async {
+  final today = DateUtils.dateOnly(DateTime.now());
+  if (!nextDue.isBefore(today)) return false;
+  return showCupertinoModalPopup<bool>(
+    context: context,
+    builder: (sheet) => CupertinoActionSheet(
+      title: const Text('Resume recurring transaction?'),
+      message: Text(
+        'The first missed entry was due on ${formatFullDate(nextDue)}. '
+        'Choose whether to record entries before today.',
+      ),
+      actions: [
+        CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(sheet, false),
+          child: const Text('Resume from today'),
+        ),
+        CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(sheet, true),
+          child: const Text('Record all missed entries'),
+        ),
+      ],
+      cancelButton: CupertinoActionSheetAction(
+        onPressed: () => Navigator.pop(sheet),
+        child: const Text('Cancel'),
+      ),
+    ),
+  );
 }

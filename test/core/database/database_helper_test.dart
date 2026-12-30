@@ -57,7 +57,10 @@ void main() {
         connections.every((db) => identical(db, connections.first)),
         isTrue,
       );
-      expect(await connections.first.getVersion(), 5);
+      expect(
+        await connections.first.getVersion(),
+        DatabaseHelper.databaseVersion,
+      );
       expect(
         (await connections.first.rawQuery(
           'PRAGMA foreign_keys',
@@ -514,6 +517,16 @@ void main() {
       options: OpenDatabaseOptions(
         version: 4,
         onCreate: (db, _) async {
+          await db.execute(
+            'CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, UNIQUE(id, type))',
+          );
+          await db.insert('categories', {'type': 'expense'});
+          await db.execute(
+            'CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT)',
+          );
+          await db.execute(
+            'CREATE TABLE budgets (id INTEGER PRIMARY KEY AUTOINCREMENT)',
+          );
           await db.execute('''
             CREATE TABLE recurring_rules (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -541,7 +554,7 @@ void main() {
     final migrated = await helper.database;
     final rule = (await migrated.query('recurring_rules')).single;
 
-    expect(await migrated.getVersion(), 5);
+    expect(await migrated.getVersion(), DatabaseHelper.databaseVersion);
     expect(rule['first_due'], DateTime.utc(2026, 1, 31).millisecondsSinceEpoch);
     expect(rule['next_due'], DateTime.utc(2026, 2, 28).millisecondsSinceEpoch);
     expect(rule['is_active'], 1);
@@ -630,7 +643,10 @@ void main() {
     );
     await helper.initialize();
 
-    expect(await (await helper.database).getVersion(), 5);
+    expect(
+      await (await helper.database).getVersion(),
+      DatabaseHelper.databaseVersion,
+    );
     final categories = await helper.getCategories(includeArchived: true);
     expect(categories, hasLength(1));
     expect(categories.single['name'], 'My custom category');

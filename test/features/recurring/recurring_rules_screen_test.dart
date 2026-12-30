@@ -44,6 +44,14 @@ void main() {
     expect(find.text('Paused'), findsOneWidget);
     expect(find.text('Paused · Next Nov 1, 2026'), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('recurring_toggle_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume from today'), findsOneWidget);
+    expect(find.text('Record all missed entries'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect((await repository.getAll()).single.isActive, isFalse);
+
     await tester.tap(find.byKey(const ValueKey('recurring_rule_1')));
     await tester.pumpAndSettle();
     expect(find.text('Edit recurring transaction'), findsOneWidget);
@@ -86,7 +94,7 @@ class _FakeRecurringRuleRepository implements RecurringRuleRepository {
   Future<int> insert(RecurringRuleDraft rule) async => 2;
 
   @override
-  Future<void> edit(RecurringRule rule) async {
+  Future<void> edit(RecurringRule rule, {bool catchUp = false}) async {
     _rules = [
       for (final item in _rules)
         if (item.id == rule.id) rule else item,
@@ -95,7 +103,11 @@ class _FakeRecurringRuleRepository implements RecurringRuleRepository {
   }
 
   @override
-  Future<void> setActive(int id, {required bool active}) async {
+  Future<void> setActive(
+    int id, {
+    required bool active,
+    bool catchUp = false,
+  }) async {
     _rules = [
       for (final rule in _rules)
         if (rule.id == id)

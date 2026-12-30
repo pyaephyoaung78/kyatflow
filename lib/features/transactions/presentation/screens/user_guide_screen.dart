@@ -52,7 +52,7 @@ class UserGuideScreen extends StatelessWidget {
                           icon: CupertinoIcons.house,
                           title: 'Check your overview',
                           message:
-                              'Home shows your current balance plus this month’s income, expenses, recent entries, and budget progress.',
+                              'Home counts entries through the current time. Future entries appear in History as scheduled. Use the Date filter to find a future month.',
                         ),
                       ],
                     ),
@@ -69,7 +69,7 @@ class UserGuideScreen extends StatelessWidget {
                               'On Home, tap Manage beside Monthly budgets. '
                               'Choose a category, enter its limit, and select '
                               'when Kyat Flow should warn you. The summary shows '
-                              'your total plan and unallocated salary.',
+                              'your total plan and unallocated income.',
                         ),
                         _GuideStep(
                           number: '5',
@@ -78,8 +78,8 @@ class UserGuideScreen extends StatelessWidget {
                           message:
                               'Open Settings → Recurring transactions to '
                               'schedule salary, rent, internet, subscriptions, '
-                              'or other regular entries. Pause a rule without '
-                              'losing its schedule.',
+                              'or other regular entries. When resuming a paused rule, choose to '
+                              'skip or record missed entries.',
                         ),
                         _GuideStep(
                           number: '6',
@@ -127,9 +127,9 @@ class UserGuideScreen extends StatelessWidget {
                         ),
                         _GuideTip(
                           icon: CupertinoIcons.lock_shield,
-                          title: 'Your data stays local',
+                          title: 'Your local records',
                           message:
-                              'Kyat Flow stores your records on this device. '
+                              'Kyat Flow stores records locally. Device backups may include them. '
                               'Create a restorable backup regularly and before '
                               'reinstalling or changing phones.',
                         ),

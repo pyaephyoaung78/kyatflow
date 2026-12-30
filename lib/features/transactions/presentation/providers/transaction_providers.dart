@@ -29,12 +29,17 @@ final transactionRepositoryProvider =
       return repository;
     });
 
+final transactionRevisionProvider = StreamProvider.autoDispose<int>((ref) {
+  return ref.watch(transactionRepositoryProvider).changes;
+});
+
 final transactionStateProvider =
     StateNotifierProvider.autoDispose<TransactionNotifier, TransactionState>((
       ref,
     ) {
       return TransactionNotifier(
         repository: ref.watch(transactionRepositoryProvider),
+        clock: ref.watch(databaseHelperProvider).clock,
       );
     });
 
@@ -49,18 +54,23 @@ final dashboardStateProvider =
     StateNotifierProvider.autoDispose<DashboardNotifier, DashboardState>((ref) {
       return DashboardNotifier(
         repository: ref.watch(transactionRepositoryProvider),
+        clock: ref.watch(databaseHelperProvider).clock,
       );
     });
 
 final ledgerStateProvider =
     StateNotifierProvider.autoDispose<LedgerNotifier, LedgerState>((ref) {
-      return LedgerNotifier(ref.watch(transactionRepositoryProvider));
+      return LedgerNotifier(
+        ref.watch(transactionRepositoryProvider),
+        clock: ref.watch(databaseHelperProvider).clock,
+      );
     });
 
 final analyticsStateProvider =
     StateNotifierProvider.autoDispose<AnalyticsNotifier, AnalyticsState>((ref) {
       return AnalyticsNotifier(
         repository: ref.watch(transactionRepositoryProvider),
+        clock: ref.watch(databaseHelperProvider).clock,
       );
     });
 

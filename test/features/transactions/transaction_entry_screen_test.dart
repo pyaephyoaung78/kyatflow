@@ -28,7 +28,7 @@ void main() {
       type: TransactionType.income,
     ),
   ];
-  final fixedTime = DateTime(2026, 9, 30, 18, 30);
+  final fixedTime = DateTime(2026, 9, 30, 18, 30, 45, 321);
 
   Future<void> pumpEntryScreen(
     WidgetTester tester, {
@@ -89,8 +89,30 @@ void main() {
     expect(submitted!.amount, 24);
     expect(submitted!.type, TransactionType.expense);
     expect(submitted!.categoryId, 1);
-    expect(submitted!.timestamp, fixedTime);
+    expect(submitted!.timestamp, DateTime(2026, 9, 30, 18, 30));
+    expect(submitted!.timestamp.second, 0);
+    expect(submitted!.timestamp.millisecond, 0);
     expect(submitted!.note, 'Lunch and coffee');
+  });
+
+  testWidgets('shows date and time controls below categories', (tester) async {
+    await pumpEntryScreen(tester, onSubmit: (_) async {});
+
+    expect(find.text('Date & time'), findsOneWidget);
+    expect(find.text('Sep 30, 2026'), findsOneWidget);
+    expect(find.text('6:30 PM'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('transaction_date')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('transaction_time')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('type toggle animates and changes the available categories', (

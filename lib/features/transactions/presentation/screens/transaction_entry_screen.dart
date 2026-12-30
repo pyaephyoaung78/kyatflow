@@ -9,6 +9,7 @@ import '../../domain/entities/transaction_entry.dart';
 import '../models/transaction_category_option.dart';
 import '../providers/transaction_providers.dart';
 import '../utils/amount_expression_evaluator.dart';
+import '../utils/finance_formatters.dart';
 
 typedef TransactionDraftCallback =
     Future<void> Function(TransactionDraft transaction);
@@ -47,6 +48,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
 
   late TransactionType _type;
   late String _expression;
+  late DateTime _timestamp;
   int? _selectedCategoryId;
   bool _isSubmitting = false;
   bool _didAttemptSubmit = false;
@@ -60,6 +62,8 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     final initial = widget.initialTransaction;
     _type = initial?.type ?? TransactionType.expense;
     _expression = initial == null ? '' : _editableAmount(initial.amount);
+    _timestamp =
+        initial?.timestamp ?? _withoutSeconds((widget.clock ?? DateTime.now)());
     _selectedCategoryId = initial?.categoryId;
     _noteController.text = initial?.note ?? '';
     _ensureValidCategorySelection();
@@ -171,6 +175,14 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
                         _InlineError(message: _categoryError!),
                       ],
                       const SizedBox(height: 16),
+                      const Text('Date & time', style: AppTheme.caption),
+                      const SizedBox(height: 8),
+                      _TransactionDateTimeSelector(
+                        timestamp: _timestamp,
+                        onSelectDate: _selectDate,
+                        onSelectTime: _selectTime,
+                      ),
+                      const SizedBox(height: 16),
                       Form(
                         key: _formKey,
                         autovalidateMode: _didAttemptSubmit
@@ -270,6 +282,50 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     });
   }
 
+  Future<void> _selectDate() async {
+    FocusScope.of(context).unfocus();
+    HapticFeedback.selectionClick();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _timestamp,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100),
+      helpText: 'Choose transaction date',
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _timestamp = DateTime(
+        selected.year,
+        selected.month,
+        selected.day,
+        _timestamp.hour,
+        _timestamp.minute,
+      );
+      _submitError = null;
+    });
+  }
+
+  Future<void> _selectTime() async {
+    FocusScope.of(context).unfocus();
+    HapticFeedback.selectionClick();
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_timestamp),
+      helpText: 'Choose transaction time',
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _timestamp = DateTime(
+        _timestamp.year,
+        _timestamp.month,
+        _timestamp.day,
+        selected.hour,
+        selected.minute,
+      );
+      _submitError = null;
+    });
+  }
+
   void _appendDigit(String digit) {
     if (_expression.length >= _maximumExpressionLength) return;
     final operand = _currentOperand;
@@ -339,14 +395,13 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
 
     setState(() => _isSubmitting = true);
     final trimmedNote = _noteController.text.trim();
-    final initial = widget.initialTransaction;
     try {
       await widget.onSubmit(
         TransactionDraft(
           amount: amount!,
           type: _type,
           categoryId: _selectedCategoryId!,
-          timestamp: initial?.timestamp ?? (widget.clock ?? DateTime.now)(),
+          timestamp: _timestamp,
           note: trimmedNote.isEmpty ? null : trimmedNote,
         ),
       );
@@ -376,6 +431,16 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
   String _editableAmount(double amount) {
     final fixed = amount.toStringAsFixed(2);
     return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  DateTime _withoutSeconds(DateTime value) {
+    return DateTime(
+      value.year,
+      value.month,
+      value.day,
+      value.hour,
+      value.minute,
+    );
   }
 }
 
@@ -541,6 +606,97 @@ class _CategorySelector extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TransactionDateTimeSelector extends StatelessWidget {
+  const _TransactionDateTimeSelector({
+    required this.timestamp,
+    required this.onSelectDate,
+    required this.onSelectTime,
+  });
+
+  final DateTime timestamp;
+  final VoidCallback onSelectDate;
+  final VoidCallback onSelectTime;
+
+  @override
+  Widget build(BuildContext context) => SurfaceGroup(
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: _DateTimeButton(
+              key: const ValueKey('transaction_date'),
+              icon: CupertinoIcons.calendar,
+              label: 'Date',
+              value: formatFullDate(timestamp),
+              onPressed: onSelectDate,
+            ),
+          ),
+          const SizedBox(
+            height: 44,
+            child: VerticalDivider(width: 1, color: AppTheme.line),
+          ),
+          Expanded(
+            child: _DateTimeButton(
+              key: const ValueKey('transaction_time'),
+              icon: CupertinoIcons.clock,
+              label: 'Time',
+              value: formatTransactionTime(timestamp),
+              onPressed: onSelectTime,
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class _DateTimeButton extends StatelessWidget {
+  const _DateTimeButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => CupertinoButton(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    onPressed: onPressed,
+    child: Row(
+      children: [
+        Icon(icon, color: AppTheme.accent, size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: AppTheme.caption),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.ink,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTheme.numbers,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Keypad extends StatelessWidget {

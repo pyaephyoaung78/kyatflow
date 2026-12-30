@@ -4,7 +4,7 @@ import 'package:kyatflow/features/budgets/domain/entities/budget.dart';
 import 'package:kyatflow/features/budgets/presentation/widgets/budget_progress_widget.dart';
 
 void main() {
-  testWidgets('shows planned budget and unallocated salary totals', (
+  testWidgets('shows planned budget and unallocated income totals', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -24,7 +24,7 @@ void main() {
     expect(find.text('510,000 Mmk'), findsOneWidget);
     expect(find.text('600,000 Mmk'), findsOneWidget);
     expect(find.text('90,000 Mmk'), findsOneWidget);
-    expect(find.text('Unallocated salary'), findsOneWidget);
+    expect(find.text('Unallocated income'), findsOneWidget);
   });
 
   testWidgets('shows exceeded budget amount and clamped visual progress', (

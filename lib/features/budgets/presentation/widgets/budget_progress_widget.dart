@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/money.dart';
 import '../../../../core/widgets/finance_widgets.dart';
 import '../../../transactions/presentation/utils/finance_formatters.dart';
 import '../../domain/entities/budget.dart';
@@ -51,10 +52,7 @@ class MonthlyBudgetProgressSection extends ConsumerWidget {
             onRetry: () => ref.invalidate(monthlyBudgetProgressProvider(month)),
           ),
           data: (items) {
-            final planned = items.fold<double>(
-              0,
-              (total, item) => total + item.amountLimit,
-            );
+            final planned = Money.sum(items.map((item) => item.amountLimit));
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -113,14 +111,16 @@ class BudgetPlanSummaryWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final income = monthlyIncome;
-    final remaining = income == null ? null : income - totalPlanned;
+    final remaining = income == null
+        ? null
+        : Money.sum([income, -totalPlanned]);
     final overPlanned = remaining != null && remaining < 0;
     return Semantics(
       container: true,
       label: income == null
           ? 'Total planned budget, ${formatMoney(totalPlanned)}'
           : 'Total planned budget, ${formatMoney(totalPlanned)}. '
-                '${overPlanned ? 'Over planned' : 'Unallocated salary'}, '
+                '${overPlanned ? 'Over planned' : 'Unallocated income'}, '
                 '${formatMoney(remaining!.abs())}.',
       child: SurfaceGroup(
         separated: false,
@@ -159,7 +159,7 @@ class BudgetPlanSummaryWidget extends StatelessWidget {
                 const SizedBox(width: 18),
                 Expanded(
                   child: _PlanMetric(
-                    label: overPlanned ? 'Over planned' : 'Unallocated salary',
+                    label: overPlanned ? 'Over planned' : 'Unallocated income',
                     amount: remaining?.abs(),
                     color: overPlanned ? AppTheme.expense : AppTheme.accent,
                     valueKey: const ValueKey('unallocated_salary'),
@@ -227,9 +227,12 @@ class BudgetProgressWidget extends StatelessWidget {
     };
     final status = switch (progress.warningState) {
       BudgetWarningState.safe => '${formatMoney(progress.remaining)} left',
-      BudgetWarningState.warning => 'Approaching limit',
+      BudgetWarningState.warning =>
+        progress.actualSpent == progress.amountLimit
+            ? 'Limit reached'
+            : 'Approaching limit',
       BudgetWarningState.exceeded =>
-        '${formatMoney(progress.actualSpent - progress.amountLimit)} over',
+        '${formatMoney(Money.sum([progress.actualSpent, -progress.amountLimit]))} over',
     };
     final content = Container(
       key: ValueKey('budget_progress_${progress.budgetId}'),

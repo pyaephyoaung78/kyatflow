@@ -7,9 +7,9 @@ abstract interface class RecurringRuleRepository {
 
   Future<int> insert(RecurringRuleDraft rule);
 
-  Future<void> edit(RecurringRule rule);
+  Future<void> edit(RecurringRule rule, {bool catchUp = false});
 
-  Future<void> setActive(int id, {required bool active});
+  Future<void> setActive(int id, {required bool active, bool catchUp = false});
 
   Future<void> delete(int id);
 

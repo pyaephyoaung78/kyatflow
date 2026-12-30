@@ -6,13 +6,15 @@ plugins {
 }
 
 val keystorePropertiesFile = rootProject.file("key.properties")
-
-check(keystorePropertiesFile.isFile) {
-    "Missing android/key.properties. Release signing cannot continue."
+val releaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
 }
+val keystoreProperties = Properties()
 
-val keystoreProperties = Properties().apply {
-    keystorePropertiesFile.inputStream().use { load(it) }
+if (keystorePropertiesFile.isFile) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+} else if (releaseBuildRequested) {
+    error("Missing android/key.properties. Release signing cannot continue.")
 }
 
 fun requiredKeyProperty(name: String): String {
@@ -32,16 +34,18 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = requiredKeyProperty("keyAlias")
-            keyPassword = requiredKeyProperty("keyPassword")
-            storePassword = requiredKeyProperty("storePassword")
-            storeFile = file(requiredKeyProperty("storeFile"))
+        if (keystorePropertiesFile.isFile) {
+            create("release") {
+                keyAlias = requiredKeyProperty("keyAlias")
+                keyPassword = requiredKeyProperty("keyPassword")
+                storePassword = requiredKeyProperty("storePassword")
+                storeFile = file(requiredKeyProperty("storeFile"))
 
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-            enableV4Signing = true
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
         }
     }
 
@@ -55,7 +59,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            if (keystorePropertiesFile.isFile) {
+                signingConfig = signingConfigs.getByName("release")
+            }
 
             isDebuggable = false
             isMinifyEnabled = true

@@ -26,8 +26,10 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
   final DateTime Function() _clock;
   late final StreamSubscription<int> _subscription;
   int _generation = 0;
+  int? _rollingDays;
 
   Future<void> showPreviousMonth() {
+    _rollingDays = null;
     final month = state.activeMonth;
     state = state.copyWith(
       activeMonth: DateTime(month.year, month.month - 1),
@@ -39,6 +41,7 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
 
   Future<void> showNextMonth() {
     if (!state.canGoNext) return Future<void>.value();
+    _rollingDays = null;
     final month = state.activeMonth;
     final next = DateTime(month.year, month.month + 1);
     state = state.copyWith(
@@ -69,15 +72,13 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
   }
 
   Future<void> showToday() {
-    final now = _clock();
-    final start = DateTime(now.year, now.month, now.day);
-    return setDateRange(start, start);
+    _rollingDays = 1;
+    return refresh();
   }
 
   Future<void> showLastSevenDays() {
-    final now = _clock();
-    final endDay = DateTime(now.year, now.month, now.day);
-    return setDateRange(endDay.subtract(const Duration(days: 6)), endDay);
+    _rollingDays = 7;
+    return refresh();
   }
 
   Future<void> setDateRange(DateTime start, DateTime inclusiveEnd) {
@@ -90,6 +91,7 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
     if (!normalizedStart.isBefore(normalizedEnd)) {
       throw ArgumentError('start must not be after end');
     }
+    _rollingDays = null;
     state = state.copyWith(
       customStart: normalizedStart,
       customEnd: normalizedEnd,
@@ -100,12 +102,14 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
 
   Future<void> clearDateRange() {
     if (!state.hasCustomDateRange) return Future<void>.value();
+    _rollingDays = null;
     state = state.copyWith(customStart: null, customEnd: null, error: null);
     return refresh();
   }
 
   Future<void> clearAdvancedFilters() async {
     if (!state.hasCustomDateRange && state.categoryId == null) return;
+    _rollingDays = null;
     state = state.copyWith(
       categoryId: null,
       customStart: null,
@@ -116,6 +120,22 @@ class LedgerNotifier extends StateNotifier<LedgerState> {
   }
 
   Future<void> refresh({bool showLoading = true}) async {
+    final now = _clock();
+    final latest = DateTime(now.year, now.month);
+    final days = _rollingDays;
+    if (days != null) {
+      state = state.copyWith(
+        customStart: DateTime(now.year, now.month, now.day - days + 1),
+        customEnd: DateTime(now.year, now.month, now.day + 1),
+      );
+    }
+    if (latest != state.latestMonth) {
+      final followToday = state.activeMonth == state.latestMonth;
+      state = state.copyWith(
+        latestMonth: latest,
+        activeMonth: followToday ? latest : state.activeMonth,
+      );
+    }
     final generation = ++_generation;
     final filter = state.filter;
     final start = state.queryStart;

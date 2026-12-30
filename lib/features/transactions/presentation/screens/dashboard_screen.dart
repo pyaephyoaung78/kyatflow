@@ -3,18 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/backup/csv_backup_service.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/finance_entry_route.dart';
 import '../../../../core/widgets/finance_widgets.dart';
 import '../../../budgets/presentation/widgets/budget_progress_widget.dart';
 import '../../../budgets/presentation/screens/budget_management_screen.dart';
-import '../../domain/entities/transaction_entry.dart';
-import '../models/transaction_category_option.dart';
 import '../providers/transaction_providers.dart';
 import '../state/dashboard_state.dart';
-import '../utils/category_icon_mapper.dart';
 import '../utils/finance_formatters.dart';
 import '../widgets/transaction_list_tile.dart';
-import 'transaction_entry_screen.dart';
+import 'edit_transaction.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -70,7 +66,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       TransactionListTile(
                         transaction: transaction,
                         showDate: true,
-                        onTap: () => _openEntry(transaction),
+                        onTap: () => editTransaction(context, ref, transaction),
                       ),
                   ],
           ),
@@ -81,30 +77,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
         ],
       ],
-    );
-  }
-
-  Future<void> _openEntry(TransactionEntry transaction) async {
-    final categories = ref.read(dashboardStateProvider).categories;
-    if (categories.isEmpty) return;
-    await Navigator.of(context).push<bool>(
-      FinanceEntryRoute(
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        builder: (_) => RiverpodTransactionEntryScreen(
-          categories: categories
-              .map(
-                (category) => TransactionCategoryOption(
-                  id: category.id,
-                  name: category.name,
-                  icon: categoryIconFromKey(category.icon),
-                  color: Color(category.color),
-                  type: category.type,
-                ),
-              )
-              .toList(growable: false),
-          initialTransaction: transaction,
-        ),
-      ),
     );
   }
 

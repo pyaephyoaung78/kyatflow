@@ -363,6 +363,8 @@ class _CategoryEditorScreen extends ConsumerStatefulWidget {
 class _CategoryEditorScreenState extends ConsumerState<_CategoryEditorScreen> {
   static const _icons = <String>[
     'restaurant',
+    'treat',
+    'snack',
     'directions_bus',
     'shopping_bag',
     'receipt_long',

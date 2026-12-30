@@ -223,6 +223,91 @@ void main() {
     expect(rule['is_active'], 1);
     expect(rule['note'], isNull);
   });
+  test(
+    'version 2 merge counts identical rows and can be repeated safely',
+    () async {
+      await _addSourceRecords(source);
+      final first = (await source.getTransactions()).single;
+      final original = await source.getBackupSnapshot();
+      await destination.restoreBackupSnapshot(
+        original,
+        mode: DatabaseRestoreMode.replace,
+      );
+      await source.insertTransaction(
+        amount: 2500,
+        type: 'expense',
+        categoryId: first['category_id'] as int,
+        timestamp: DateTime(2026, 10, 14, 8, 30),
+        note: 'Morning coffee',
+      );
+      final document = KyatFlowBackupDocument(
+        generatedAt: DateTime(2026),
+        snapshot: await source.getBackupSnapshot(),
+      );
+      final legacy =
+          jsonDecode(jsonEncode(document.toJson())) as Map<String, dynamic>;
+      legacy['format_version'] = 2;
+      legacy['database_schema_version'] = 5;
+      for (final table in ['transactions', 'recurring_rules']) {
+        for (final row in legacy['data'][table]) {
+          row.remove('uuid');
+        }
+      }
+      final service = KyatFlowBackupService(databaseHelper: destination);
+      final backup = service.readBackup(utf8.encode(jsonEncode(legacy)));
+      expect(
+        (await service.restore(
+          backup,
+          mode: DatabaseRestoreMode.merge,
+        )).transactionsAdded,
+        1,
+      );
+      expect(
+        (await service.restore(
+          backup,
+          mode: DatabaseRestoreMode.merge,
+        )).recordsAdded,
+        0,
+      );
+      expect(await destination.getTransactions(), hasLength(2));
+      await service.restore(backup, mode: DatabaseRestoreMode.replace);
+      final restored = await destination.getBackupSnapshot();
+      expect(
+        restored.transactions.map((row) => row['uuid']).toSet(),
+        hasLength(2),
+      );
+      expect(restored.recurringRules.single['uuid'], isNotNull);
+    },
+  );
+
+  test(
+    'version 3 rejects missing or repeated UUIDs and fractional hundredths',
+    () async {
+      await _addSourceRecords(source);
+      final document = KyatFlowBackupDocument(
+        generatedAt: DateTime(2026),
+        snapshot: await source.getBackupSnapshot(),
+      );
+      final service = KyatFlowBackupService(databaseHelper: destination);
+      final valid = jsonEncode(document.toJson());
+      for (final field in ['missing', 'duplicate', 'precision']) {
+        final data = jsonDecode(valid);
+        final rows = data['data']['transactions'] as List;
+        switch (field) {
+          case 'missing':
+            rows.first.remove('uuid');
+          case 'duplicate':
+            rows.add({...rows.first as Map, 'id': 222});
+          case 'precision':
+            rows.first['amount'] = 0.005;
+        }
+        expect(
+          () => service.readBackup(utf8.encode(jsonEncode(data))),
+          throwsA(isA<BackupValidationException>()),
+        );
+      }
+    },
+  );
 }
 
 Future<void> _addSourceRecords(DatabaseHelper database) async {

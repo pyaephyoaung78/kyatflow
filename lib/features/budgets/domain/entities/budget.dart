@@ -1,3 +1,5 @@
+import '../../../../core/utils/money.dart';
+
 enum BudgetWarningState { safe, warning, exceeded }
 
 class BudgetDraft {
@@ -60,7 +62,7 @@ class BudgetProgress {
 
   double get progress => (progressPercentage / 100).clamp(0.0, 1.0);
   double get remaining =>
-      (amountLimit - actualSpent).clamp(0.0, double.infinity);
+      Money.sum([amountLimit, -actualSpent]).clamp(0.0, double.infinity);
   bool get isWarning => warningState != BudgetWarningState.safe;
   bool get isExceeded => warningState == BudgetWarningState.exceeded;
 }

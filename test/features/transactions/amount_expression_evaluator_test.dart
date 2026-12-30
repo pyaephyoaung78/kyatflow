@@ -15,6 +15,18 @@ void main() {
     expect(evaluator.evaluateMoney('0.1+0.2'), 0.3);
   });
 
+  test('uses exact decimal ties and rounds only the final result', () {
+    expect(evaluator.evaluateMoney('1.01-0.01÷2'), 1.01);
+    expect(evaluator.evaluateMoney('2.01÷2'), 1.01);
+    expect(evaluator.evaluateMoney('0-2.01÷2'), -1.01);
+    expect(evaluator.evaluateMoney('1÷3×3'), 1);
+    expect(evaluator.evaluateMoney('0.10+0.20-0.30'), 0);
+    expect(
+      () => evaluator.evaluateMoney('999999999999×999999999999'),
+      throwsFormatException,
+    );
+  });
+
   test('rejects incomplete, malformed, and unsafe expressions', () {
     expect(() => evaluator.evaluate(''), throwsFormatException);
     expect(() => evaluator.evaluate('10+'), throwsFormatException);

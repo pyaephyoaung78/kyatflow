@@ -3,17 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/finance_entry_route.dart';
 import '../../../../core/widgets/finance_widgets.dart';
 import '../../domain/entities/transaction_category.dart';
 import '../../domain/entities/transaction_entry.dart';
-import '../models/transaction_category_option.dart';
 import '../providers/transaction_providers.dart';
 import '../state/ledger_state.dart';
 import '../utils/category_icon_mapper.dart';
 import '../utils/finance_formatters.dart';
 import '../widgets/transaction_list_tile.dart';
-import 'transaction_entry_screen.dart';
+import 'edit_transaction.dart';
 
 class LedgerScreen extends ConsumerWidget {
   const LedgerScreen({super.key});
@@ -190,13 +188,12 @@ class LedgerScreen extends ConsumerWidget {
         await notifier.showLastSevenDays();
         return;
       case _DateFilterAction.custom:
-        final now = DateTime.now();
         final initialStart = state.customStart ?? state.activeMonth;
         final initialEnd = state.customEnd?.subtract(const Duration(days: 1));
         final range = await showDateRangePicker(
           context: context,
-          firstDate: DateTime(2000),
-          lastDate: DateTime(now.year + 1, 12, 31),
+          firstDate: DateTime(1900),
+          lastDate: DateTime(2100),
           initialDateRange: DateTimeRange(
             start: initialStart,
             end: initialEnd ?? initialStart,
@@ -286,51 +283,11 @@ class LedgerScreen extends ConsumerWidget {
     if (!context.mounted || action == null) return;
     switch (action) {
       case _TransactionAction.edit:
-        await _editTransaction(context, ref, transaction);
+        await editTransaction(context, ref, transaction);
         return;
       case _TransactionAction.delete:
         await _confirmDelete(context, ref, transaction);
         return;
-    }
-  }
-
-  Future<void> _editTransaction(
-    BuildContext context,
-    WidgetRef ref,
-    TransactionEntry transaction,
-  ) async {
-    final categories = await ref
-        .read(transactionRepositoryProvider)
-        .getCategories(includeArchived: true);
-    if (!context.mounted) return;
-
-    final options = categories
-        .where(
-          (category) =>
-              !category.isArchived || category.id == transaction.categoryId,
-        )
-        .map(
-          (category) => TransactionCategoryOption(
-            id: category.id,
-            name: category.name,
-            icon: categoryIconFromKey(category.icon),
-            color: Color(category.color),
-            type: category.type,
-          ),
-        )
-        .toList(growable: false);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    await Navigator.of(context).push<bool>(
-      FinanceEntryRoute(
-        reduceMotion: reduceMotion,
-        builder: (_) => RiverpodTransactionEntryScreen(
-          categories: options,
-          initialTransaction: transaction,
-        ),
-      ),
-    );
-    if (context.mounted) {
-      await ref.read(ledgerStateProvider.notifier).refresh();
     }
   }
 

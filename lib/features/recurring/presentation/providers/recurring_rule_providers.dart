@@ -14,13 +14,13 @@ final recurringRuleRepositoryProvider =
       return repository;
     });
 
-final _recurringRevisionProvider = StreamProvider.autoDispose<int>((ref) {
+final recurringRevisionProvider = StreamProvider.autoDispose<int>((ref) {
   return ref.watch(recurringRuleRepositoryProvider).changes;
 });
 
 final recurringRulesProvider = FutureProvider.autoDispose<List<RecurringRule>>((
   ref,
 ) {
-  ref.watch(_recurringRevisionProvider);
+  ref.watch(recurringRevisionProvider);
   return ref.watch(recurringRuleRepositoryProvider).getAll();
 });

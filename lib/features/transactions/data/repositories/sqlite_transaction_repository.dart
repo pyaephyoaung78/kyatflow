@@ -14,7 +14,13 @@ import '../models/transaction_model.dart';
 import '../models/transaction_category_model.dart';
 
 class SqliteTransactionRepository implements TransactionRepository {
-  SqliteTransactionRepository(this._databaseHelper);
+  SqliteTransactionRepository(this._databaseHelper) {
+    _externalChanges = _databaseHelper.financeChanges.listen(
+      (_) => _publishChange(),
+    );
+  }
+
+  late final StreamSubscription<void> _externalChanges;
 
   final DatabaseHelper _databaseHelper;
   final StreamController<int> _changes = StreamController<int>.broadcast(
@@ -98,7 +104,10 @@ class SqliteTransactionRepository implements TransactionRepository {
 
   @override
   Future<List<TransactionEntry>> getRecentTransactions({int limit = 5}) async {
-    final rows = await _databaseHelper.getTransactionDetails(limit: limit);
+    final rows = await _databaseHelper.getTransactionDetails(
+      limit: limit,
+      end: _databaseHelper.clock().add(const Duration(milliseconds: 1)),
+    );
     return _mapTransactions(rows);
   }
 
@@ -200,6 +209,7 @@ class SqliteTransactionRepository implements TransactionRepository {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _externalChanges.cancel();
     unawaited(_changes.close());
   }
 

@@ -1,8 +1,9 @@
 # Kyat Flow
 
 A local-only personal expense tracker built with Flutter, SQLite, and Riverpod.
-All financial data, budgets, recurring rules, analytics, and backups remain
-on the device.
+The app has no remote backend. Records live in the app's SQLite database.
+Exports are readable files. Handle them as sensitive data. Device backup
+settings and destinations chosen in the share sheet can move data off-device.
 
 ## Structure
 
@@ -45,9 +46,9 @@ and haptics on a physical device with `flutter run` before shipping.
 ## Local database
 
 `DatabaseHelper.instance` lazily opens `kyatflow.db` in sqflite's database
-directory. Concurrent callers share initialization; failed opens can be retried.
+directory. Concurrent callers share initialization and can retry failed opens.
 The app uses `sqflite` and `path` without a backend, authentication, or network
-calls. The helper is ready to connect to the UI in a later step.
+calls. Repositories connect the database to Riverpod providers.
 
 Initialize explicitly after `WidgetsFlutterBinding.ensureInitialized()` when
 wiring startup, or let the first CRUD call open the database:
@@ -87,21 +88,28 @@ Invalid input throws `ArgumentError`; SQLite constraint failures propagate as
 `DatabaseException` for the data/presentation layers to handle.
 
 - `categories`: integer ID, text name, text icon key, integer ARGB color, text type.
-- `transactions`: integer ID, REAL amount, text type, integer category ID,
+- `transactions`: local integer ID, permanent UUID, integer amount in hundredths, type, category ID,
   integer epoch-millisecond timestamp, nullable text note.
 - `budgets`: category, positive monthly limit, month/year, and warning percentage.
-- `recurring_rules`: name, amount, category/type, daily/weekly/monthly/yearly
-  frequency, and nullable last-executed timestamp.
-- Types are `income` and `expense`; amounts must be finite and positive.
+- `recurring_rules`: UUID, name, amount, category/type, frequency, first and next due dates,
+  last execution, active flag and optional note.
+- Types are `income` and `expense`. Amounts must be finite and positive.
 - Foreign keys require a category of the same type. Referenced categories cannot
   be deleted or have their type changed until their transactions are reassigned
   or explicitly deleted.
 - Date ranges include the start and exclude the end. Results are newest first,
   with ID as the tie-breaker. Indexes cover date, type/date, category/date, and
   category type/name queries. IDs are indexed by their primary keys.
-- Amount uses REAL as requested, so it has floating-point precision limits.
-- Schema version is 3. The version-3 migration adds budget and recurring-rule
-  tables without rewriting existing categories or transactions.
+- Schema version 6 stores amounts and category limits as integer hundredths
+  (`amount_minor`, `amount_limit_minor`). A value of 12.34 MMK is stored as 1234.
+  The calculator uses exact fractions and rounds the final result to two
+  places, with ties away from zero. Public repository values, CSV and backup
+  amounts remain in MMK. Stored amounts must fit in 1–4,503,599,627,370,495
+  hundredths for compatibility with the existing numeric API.
+- Upgrades copy legacy rows in batches inside one transaction, preserve IDs
+  and assign UUIDs to transactions and recurring rules. The same rounding
+  applies to legacy amounts. An unsupported amount (including one that
+  rounds to zero) stops and rolls back the upgrade.
 - Call `close()` only when all database operations are idle, not on each screen
   disposal. The connection is intended to live for the application lifetime.
 
@@ -153,11 +161,20 @@ blocked before a repository write.
 
 ## Dashboard, ledger, and backup
 
-The app now opens on a dashboard with all-time balance, current-month income and
-expenses, and the five most recent entries. The History tab groups the complete
-ledger by local calendar date and filters it with All, Income, and Expense
-chips. Both screens listen to repository revisions and refresh after a local
-insert, edit, or delete.
+Home shows the balance through the current instant, month-to-date income
+and expenses, and the five most recent posted entries. Future timestamps
+are scheduled automatically. They remain editable in History using its date
+filter and appear in exports. They affect balances, spending, budgets and
+analytics only once their timestamp arrives. Both edit routes retain the
+original archived category. The Today and Last 7 days filters follow local
+midnight. Explicit date ranges stay fixed.
+
+Settings → Backup & restore creates a version 3 `.kyatflow` JSON file.
+Merge preserves local edits when UUIDs match. Two identical purchases with
+different UUIDs remain distinct. Backups from versions 1 and 2 have no UUIDs,
+so Merge pairs equal records one-for-one. Old files cannot reliably distinguish
+unrelated identical records on different devices. Replace restores the file
+as a single database transaction. Keep a separate backup before replacing data.
 
 The dashboard export button creates one UTF-8 `.csv` file containing every row
 from all four SQLite tables. A `record_type` column distinguishes categories from
@@ -173,7 +190,7 @@ elevated center Add action, History, and Settings. The Add action opens the same
 transaction entry route from every tab and keeps the previously selected tab
 active after the form closes.
 
-Analytics uses an indexed SQLite `SUM(amount)` query grouped by expense category.
+Analytics uses an indexed SQLite `SUM(amount_minor)` query grouped by expense category.
 Users can switch between the current Monday-based week and current calendar
 month. `fl_chart` renders the result as an interactive donut chart, while the
 ranked list shows each category's amount, percentage, and transaction count.
@@ -188,12 +205,17 @@ percentage, and returns `safe`, `warning`, or `exceeded` for each limit. The
 dashboard renders these results with `MonthlyBudgetProgressSection` and refreshes
 when either budgets or transactions change.
 
-`RecurringTransactionService` runs before the Flutter widget tree starts. A new
-rule creates one transaction on its first check; existing rules create each
-missed daily, weekly, monthly, or yearly occurrence through the current date.
-Generated transactions and `last_executed` updates share one SQLite transaction,
-so an interrupted run can be retried without committing duplicates. The check
-has no timer, background worker, network call, or remote backend.
+Unallocated income is all posted monthly income minus planned category limits.
+It describes the plan. Home reports the available balance separately.
+
+`RecurringTransactionService` checks active rules at launch, on resume, and
+when an active rule is saved or enabled. A foreground timer checks the next
+scheduled entry, recurring due date or local midnight, whichever comes first.
+There is no background worker. Active rules catch up through the current time.
+Resuming an overdue paused rule offers a choice to skip dates before today
+or record all missed entries. Each generated entry has a stable UUID derived
+from the rule and occurrence time. Inserts and schedule advancement commit
+together. Repository subscribers refresh after commit.
 
 ## Validation
 

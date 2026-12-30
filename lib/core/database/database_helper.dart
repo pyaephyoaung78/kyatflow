@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 
+import '../utils/money.dart';
 import '../utils/recurrence_schedule.dart';
 
 /// Owns KyatFlow's local SQLite connection and persistence operations.
@@ -10,11 +14,17 @@ import '../utils/recurrence_schedule.dart';
 /// integer ARGB values, and timestamps are milliseconds since the Unix epoch.
 /// Returned rows belong in the data layer; map them to domain entities there.
 class DatabaseHelper {
-  DatabaseHelper._();
+  DatabaseHelper._() : clock = DateTime.now;
 
   static final DatabaseHelper instance = DatabaseHelper._();
   static const databaseName = 'kyatflow.db';
-  static const databaseVersion = 5;
+  static const databaseVersion = 6;
+  final DateTime Function() clock;
+
+  // Recurrence and time changes bypass normal repository write methods.
+  final _financeChanges = StreamController<void>.broadcast(sync: true);
+  Stream<void> get financeChanges => _financeChanges.stream;
+  void notifyFinanceChanged() => _financeChanges.add(null);
 
   DatabaseFactory? _factory;
   String? _path;
@@ -25,6 +35,7 @@ class DatabaseHelper {
   DatabaseHelper.forTesting({
     required DatabaseFactory databaseFactory,
     required String databasePath,
+    this.clock = DateTime.now,
   }) : _factory = databaseFactory,
        _path = databasePath;
 
@@ -73,18 +84,6 @@ class DatabaseHelper {
         UNIQUE (id, type)
       )
     ''');
-    batch.execute('''
-      CREATE TABLE transactions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        amount REAL NOT NULL CHECK (amount > 0),
-        type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
-        category_id INTEGER NOT NULL,
-        timestamp INTEGER NOT NULL,
-        note TEXT,
-        FOREIGN KEY (category_id, type) REFERENCES categories (id, type)
-          ON UPDATE RESTRICT ON DELETE RESTRICT
-      )
-    ''');
     // The composite foreign key also prevents assigning an expense to an
     // income category, or changing the type of a category already in use.
     batch.execute('''
@@ -94,19 +93,7 @@ class DatabaseHelper {
       CREATE INDEX idx_categories_archived_type_name
       ON categories (is_archived, type, name, id)
     ''');
-    batch.execute('''
-      CREATE INDEX idx_transactions_timestamp
-      ON transactions (timestamp DESC, id DESC)
-    ''');
-    batch.execute('''
-      CREATE INDEX idx_transactions_type_timestamp
-      ON transactions (type, timestamp DESC, id DESC)
-    ''');
-    batch.execute('''
-      CREATE INDEX idx_transactions_category_timestamp
-      ON transactions (category_id, timestamp DESC, id DESC)
-    ''');
-    _createBudgetingTables(batch);
+    _createMoneyTables(batch);
     await batch.commit(noResult: true);
     await _seedDefaultCategories(db);
   }
@@ -117,11 +104,6 @@ class DatabaseHelper {
     int newVersion,
   ) async {
     if (oldVersion < 2) await _seedDefaultCategories(db);
-    if (oldVersion < 3) {
-      final batch = db.batch();
-      _createBudgetingTables(batch);
-      await batch.commit(noResult: true);
-    }
     if (oldVersion < 4) {
       await db.execute('''
         ALTER TABLE categories
@@ -133,7 +115,7 @@ class DatabaseHelper {
         ON categories (is_archived, type, name, id)
       ''');
     }
-    if (oldVersion < 5) {
+    if (oldVersion >= 3 && oldVersion < 5) {
       final columns = (await db.rawQuery(
         'PRAGMA table_info(recurring_rules)',
       )).map((row) => row['name'] as String).toSet();
@@ -189,19 +171,120 @@ class DatabaseHelper {
           whereArgs: [rule['id']],
         );
       }
-      await db.execute('''
-        CREATE INDEX IF NOT EXISTS idx_recurring_rules_active_next_due
-        ON recurring_rules (is_active, next_due, id)
-      ''');
+    }
+    if (oldVersion < 6) await _migrateMoneyTables(db, oldVersion);
+  }
+
+  // sqflite wraps the complete migration in a transaction. Build the replacement
+  // tables with the same constraints and indexes as a fresh installation.
+  Future<void> _migrateMoneyTables(Database db, int oldVersion) async {
+    final tables = [
+      'transactions',
+      if (oldVersion >= 3) ...['budgets', 'recurring_rules'],
+    ];
+    final previousSequences = await db.query('sqlite_sequence');
+    final schema = db.batch();
+    for (final table in tables) {
+      schema.execute('ALTER TABLE $table RENAME TO legacy_$table');
+    }
+    for (final index in [
+      'idx_transactions_timestamp',
+      'idx_transactions_type_timestamp',
+      'idx_transactions_category_timestamp',
+      'idx_budgets_year_month_category',
+      'idx_recurring_rules_last_executed',
+      'idx_recurring_rules_category',
+      'idx_recurring_rules_active_next_due',
+    ]) {
+      schema.execute('DROP INDEX IF EXISTS $index');
+    }
+    _createMoneyTables(schema);
+    await schema.commit(noResult: true);
+    for (final table in tables) {
+      int lastId = 0;
+      while (true) {
+        final rows = await db.query(
+          'legacy_$table',
+          where: 'id > ?',
+          whereArgs: [lastId],
+          orderBy: 'id',
+          limit: 500,
+        );
+        if (rows.isEmpty) break;
+        final batch = db.batch();
+        for (final row in rows) {
+          batch.insert(table, _toStorage(row));
+        }
+        await batch.commit(noResult: true);
+        lastId = rows.last['id'] as int;
+      }
+      await db.execute('DROP TABLE legacy_$table');
+      // Never reuse a deleted local ID, even if the table was emptied.
+      for (final sequence in previousSequences.where(
+        (s) => s['name'] == table,
+      )) {
+        await db.delete(
+          'sqlite_sequence',
+          where: 'name = ?',
+          whereArgs: [table],
+        );
+        await db.insert('sqlite_sequence', sequence);
+      }
     }
   }
 
-  void _createBudgetingTables(Batch batch) {
+  static Map<String, Object?> _toStorage(
+    Map<String, Object?> row, {
+    bool creating = true,
+  }) {
+    final values = Map<String, Object?>.of(row);
+    final isBudget = row.containsKey('amount_limit');
+    final key = isBudget ? 'amount_limit' : 'amount';
+    values['${key}_minor'] = Money.positiveMinor(values.remove(key) as num);
+    if (creating && !isBudget) values['uuid'] ??= const Uuid().v4();
+    return values;
+  }
+
+  static Map<String, Object?> _fromStorage(Map<String, Object?> row) {
+    final values = Map<String, Object?>.of(row);
+    final key = row.containsKey('amount_limit_minor')
+        ? 'amount_limit'
+        : 'amount';
+    values[key] = (values.remove('${key}_minor') as int) / 100;
+    return values;
+  }
+
+  void _createMoneyTables(Batch batch) {
+    batch.execute('''
+      CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        amount_minor INTEGER NOT NULL CHECK (typeof(amount_minor) = 'integer' AND amount_minor > 0),
+        type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
+        category_id INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL,
+        note TEXT,
+        FOREIGN KEY (category_id, type) REFERENCES categories (id, type)
+          ON UPDATE RESTRICT ON DELETE RESTRICT
+      )
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_transactions_timestamp
+      ON transactions (timestamp DESC, id DESC)
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_transactions_type_timestamp
+      ON transactions (type, timestamp DESC, id DESC)
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_transactions_category_timestamp
+      ON transactions (category_id, timestamp DESC, id DESC)
+    ''');
     batch.execute('''
       CREATE TABLE budgets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         category_id INTEGER NOT NULL,
-        amount_limit REAL NOT NULL CHECK (amount_limit > 0),
+        amount_limit_minor INTEGER NOT NULL CHECK (typeof(amount_limit_minor) = 'integer' AND amount_limit_minor > 0),
         month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
         year INTEGER NOT NULL CHECK (year BETWEEN 1 AND 9999),
         alert_percentage REAL NOT NULL DEFAULT 80
@@ -219,7 +302,8 @@ class DatabaseHelper {
       CREATE TABLE recurring_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-        amount REAL NOT NULL CHECK (amount > 0),
+        uuid TEXT NOT NULL UNIQUE,
+        amount_minor INTEGER NOT NULL CHECK (typeof(amount_minor) = 'integer' AND amount_minor > 0),
         category_id INTEGER NOT NULL,
         type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
         frequency TEXT NOT NULL
@@ -350,7 +434,7 @@ class DatabaseHelper {
       timestamp,
       note,
     );
-    return (await database).insert('transactions', values);
+    return (await database).insert('transactions', _toStorage(values));
   }
 
   Future<Map<String, Object?>?> getTransaction(int id) async {
@@ -360,7 +444,7 @@ class DatabaseHelper {
       whereArgs: [id],
       limit: 1,
     );
-    return rows.isEmpty ? null : rows.first;
+    return rows.isEmpty ? null : _fromStorage(rows.first);
   }
 
   /// Returns newest rows first, with stable ordering for equal timestamps.
@@ -404,7 +488,7 @@ class DatabaseHelper {
       clauses.add('timestamp < ?');
       args.add(end.millisecondsSinceEpoch);
     }
-    return (await database).query(
+    final rows = await (await database).query(
       'transactions',
       where: clauses.isEmpty ? null : clauses.join(' AND '),
       whereArgs: args.isEmpty ? null : args,
@@ -413,6 +497,7 @@ class DatabaseHelper {
       limit: limit ?? (offset > 0 ? -1 : null),
       offset: offset > 0 ? offset : null,
     );
+    return rows.map(_fromStorage).toList();
   }
 
   /// Computes cash-flow totals in SQLite for the half-open [start, end) range.
@@ -429,21 +514,42 @@ class DatabaseHelper {
     final rows = await (await database).rawQuery(
       '''
       SELECT
-        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0.0)
+        COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE 0 END), 0) / 100.0
           AS total_income,
-        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0.0)
+        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_minor ELSE 0 END), 0) / 100.0
           AS total_expense,
         COALESCE(SUM(CASE
-          WHEN type = 'income' THEN amount
-          WHEN type = 'expense' THEN -amount
+          WHEN type = 'income' THEN amount_minor
+          WHEN type = 'expense' THEN -amount_minor
           ELSE 0
-        END), 0.0) AS current_balance
+        END), 0) / 100.0 AS current_balance
       FROM transactions
-      WHERE timestamp >= ? AND timestamp < ?
+      WHERE timestamp >= ? AND timestamp < ? AND timestamp <= ?
       ''',
-      [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+      [
+        start.millisecondsSinceEpoch,
+        end.millisecondsSinceEpoch,
+        clock().millisecondsSinceEpoch,
+      ],
     );
     return rows.single;
+  }
+
+  Future<DateTime?> nextFinancialEvent(DateTime now) async {
+    final rows = await (await database).rawQuery(
+      '''
+      SELECT MIN(due) AS due FROM (
+        SELECT MIN(timestamp) AS due FROM transactions WHERE timestamp > ?
+        UNION ALL
+        SELECT MIN(next_due) AS due FROM recurring_rules WHERE is_active = 1 AND next_due > ?
+      )
+    ''',
+      [now.millisecondsSinceEpoch, now.millisecondsSinceEpoch],
+    );
+    final due = rows.single['due'] as int?;
+    return due == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(due, isUtc: now.isUtc);
   }
 
   /// Returns all-time balance with income and expense totals for [start, end).
@@ -458,25 +564,26 @@ class DatabaseHelper {
       '''
       SELECT
         COALESCE(SUM(CASE
-          WHEN type = 'income' THEN amount
-          WHEN type = 'expense' THEN -amount
+          WHEN type = 'income' THEN amount_minor
+          WHEN type = 'expense' THEN -amount_minor
           ELSE 0
-        END), 0.0) AS current_balance,
+        END), 0) / 100.0 AS current_balance,
         COALESCE(SUM(CASE
           WHEN type = 'income' AND timestamp >= ? AND timestamp < ?
-            THEN amount ELSE 0
-        END), 0.0) AS total_income,
+            THEN amount_minor ELSE 0
+        END), 0) / 100.0 AS total_income,
         COALESCE(SUM(CASE
           WHEN type = 'expense' AND timestamp >= ? AND timestamp < ?
-            THEN amount ELSE 0
-        END), 0.0) AS total_expense
-      FROM transactions
+            THEN amount_minor ELSE 0
+        END), 0) / 100.0 AS total_expense
+      FROM transactions WHERE timestamp <= ?
       ''',
       [
         start.millisecondsSinceEpoch,
         end.millisecondsSinceEpoch,
         start.millisecondsSinceEpoch,
         end.millisecondsSinceEpoch,
+        clock().millisecondsSinceEpoch,
       ],
     );
     return rows.single;
@@ -519,7 +626,7 @@ class DatabaseHelper {
     return (await database).rawQuery('''
       SELECT
         t.id,
-        t.amount,
+        t.amount_minor / 100.0 AS amount,
         t.type,
         t.category_id,
         t.timestamp,
@@ -550,15 +657,19 @@ class DatabaseHelper {
         c.name AS category_name,
         c.icon AS category_icon,
         c.color AS category_color,
-        SUM(t.amount) AS total_amount,
+        SUM(t.amount_minor) / 100.0 AS total_amount,
         COUNT(t.id) AS transaction_count
       FROM transactions AS t
       INNER JOIN categories AS c ON c.id = t.category_id
-      WHERE t.type = 'expense' AND t.timestamp >= ? AND t.timestamp < ?
+      WHERE t.type = 'expense' AND t.timestamp >= ? AND t.timestamp < ? AND t.timestamp <= ?
       GROUP BY c.id, c.name, c.icon, c.color
       ORDER BY total_amount DESC, c.name ASC
       ''',
-      [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+      [
+        start.millisecondsSinceEpoch,
+        end.millisecondsSinceEpoch,
+        clock().millisecondsSinceEpoch,
+      ],
     );
   }
 
@@ -578,7 +689,7 @@ class DatabaseHelper {
     );
     return (await database).transaction((txn) async {
       await _requireExpenseCategory(txn, categoryId);
-      return txn.insert('budgets', values);
+      return txn.insert('budgets', _toStorage(values));
     });
   }
 
@@ -599,7 +710,12 @@ class DatabaseHelper {
     );
     return (await database).transaction((txn) async {
       await _requireExpenseCategory(txn, categoryId);
-      return txn.update('budgets', values, where: 'id = ?', whereArgs: [id]);
+      return txn.update(
+        'budgets',
+        _toStorage(values),
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     });
   }
 
@@ -621,14 +737,14 @@ class DatabaseHelper {
         SELECT
           b.id,
           b.category_id,
-          b.amount_limit,
+          b.amount_limit_minor,
           b.month,
           b.year,
           b.alert_percentage,
           c.name AS category_name,
           c.icon AS category_icon,
           c.color AS category_color,
-          COALESCE(SUM(t.amount), 0.0) AS actual_spent
+          COALESCE(SUM(t.amount_minor), 0) AS spent_minor
         FROM budgets AS b
         INNER JOIN categories AS c
           ON c.id = b.category_id AND c.type = 'expense'
@@ -636,12 +752,12 @@ class DatabaseHelper {
           ON t.category_id = b.category_id
           AND t.type = 'expense'
           AND t.timestamp >= ?
-          AND t.timestamp < ?
+          AND t.timestamp < ? AND t.timestamp <= ?
         WHERE b.year = ? AND b.month = ?
         GROUP BY
           b.id,
           b.category_id,
-          b.amount_limit,
+          b.amount_limit_minor,
           b.month,
           b.year,
           b.alert_percentage,
@@ -651,17 +767,25 @@ class DatabaseHelper {
       )
       SELECT
         *,
-        (actual_spent / amount_limit) * 100.0 AS progress_percentage,
+        amount_limit_minor / 100.0 AS amount_limit,
+        spent_minor / 100.0 AS actual_spent,
+        spent_minor * 100.0 / amount_limit_minor AS progress_percentage,
         CASE
-          WHEN actual_spent > amount_limit THEN 'exceeded'
-          WHEN actual_spent >= amount_limit * alert_percentage / 100.0
+          WHEN spent_minor > amount_limit_minor THEN 'exceeded'
+          WHEN spent_minor * 100.0 >= amount_limit_minor * alert_percentage
             THEN 'warning'
           ELSE 'safe'
         END AS warning_state
       FROM spending
       ORDER BY progress_percentage DESC, category_name ASC
       ''',
-      [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch, year, month],
+      [
+        start.millisecondsSinceEpoch,
+        end.millisecondsSinceEpoch,
+        clock().millisecondsSinceEpoch,
+        year,
+        month,
+      ],
     );
   }
 
@@ -677,7 +801,7 @@ class DatabaseHelper {
     bool isActive = true,
     String? note,
   }) async {
-    final effectiveFirstDue = firstDue ?? lastExecuted ?? DateTime.now();
+    final effectiveFirstDue = firstDue ?? lastExecuted ?? clock();
     final effectiveNextDue =
         nextDue ??
         (lastExecuted == null
@@ -699,7 +823,7 @@ class DatabaseHelper {
       isActive,
       note,
     );
-    return (await database).insert('recurring_rules', values);
+    return (await database).insert('recurring_rules', _toStorage(values));
   }
 
   Future<int> updateRecurringRule({
@@ -713,9 +837,10 @@ class DatabaseHelper {
     DateTime? nextDue,
     DateTime? lastExecuted,
     bool isActive = true,
+    bool catchUp = false,
     String? note,
   }) async {
-    final effectiveFirstDue = firstDue ?? lastExecuted ?? DateTime.now();
+    final effectiveFirstDue = firstDue ?? lastExecuted ?? clock();
     final effectiveNextDue =
         nextDue ??
         (lastExecuted == null
@@ -737,20 +862,19 @@ class DatabaseHelper {
       isActive,
       note,
     );
-    return (await database).update(
-      'recurring_rules',
-      values,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return _changeRule(id, _toStorage(values, creating: false), catchUp);
   }
 
   Future<List<Map<String, Object?>>> getRecurringRules() async {
-    return (await database).query('recurring_rules', orderBy: 'id ASC');
+    final rows = await (await database).query(
+      'recurring_rules',
+      orderBy: 'id ASC',
+    );
+    return rows.map(_fromStorage).toList();
   }
 
   Future<List<Map<String, Object?>>> getRecurringRuleDetails() async {
-    return (await database).rawQuery('''
+    final rows = await (await database).rawQuery('''
       SELECT
         r.*,
         c.name AS category_name,
@@ -760,15 +884,53 @@ class DatabaseHelper {
       INNER JOIN categories AS c ON c.id = r.category_id
       ORDER BY r.is_active DESC, r.next_due ASC, r.id ASC
     ''');
+    return rows.map(_fromStorage).toList();
   }
 
-  Future<int> setRecurringRuleActive(int id, {required bool active}) async {
-    return (await database).update(
-      'recurring_rules',
-      {'is_active': active ? 1 : 0},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  Future<int> setRecurringRuleActive(
+    int id, {
+    required bool active,
+    bool catchUp = false,
+  }) => _changeRule(id, {'is_active': active ? 1 : 0}, catchUp);
+
+  Future<int> _changeRule(
+    int id,
+    Map<String, Object?> changes,
+    bool catchUp,
+  ) async {
+    return (await database).transaction((txn) async {
+      final rows = await txn.query(
+        'recurring_rules',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (rows.isEmpty) return 0;
+      final previous = rows.single;
+      final rule = {...previous, ...changes};
+      if (previous['is_active'] == 0 && rule['is_active'] == 1 && !catchUp) {
+        final now = clock();
+        final today = now.isUtc
+            ? DateTime.utc(now.year, now.month, now.day)
+            : DateTime(now.year, now.month, now.day);
+        if ((rule['next_due'] as int) < today.millisecondsSinceEpoch) {
+          final anchor = DateTime.fromMillisecondsSinceEpoch(
+            rule['first_due'] as int,
+            isUtc: now.isUtc,
+          );
+          changes['next_due'] = RecurrenceSchedule.firstOccurrenceAfter(
+            anchor,
+            rule['frequency'] as String,
+            today.subtract(const Duration(milliseconds: 1)),
+          ).millisecondsSinceEpoch;
+        }
+      }
+      return txn.update(
+        'recurring_rules',
+        changes,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    });
   }
 
   Future<int> deleteRecurringRule(int id) async {
@@ -791,9 +953,9 @@ class DatabaseHelper {
       );
       return DatabaseBackupSnapshot(
         categories: categories,
-        transactions: transactions,
-        budgets: budgets,
-        recurringRules: recurringRules,
+        transactions: transactions.map(_fromStorage).toList(),
+        budgets: budgets.map(_fromStorage).toList(),
+        recurringRules: recurringRules.map(_fromStorage).toList(),
       );
     });
   }
@@ -806,12 +968,14 @@ class DatabaseHelper {
     DatabaseBackupSnapshot snapshot, {
     required DatabaseRestoreMode mode,
   }) async {
-    return (await database).transaction((txn) async {
+    final result = await (await database).transaction((txn) async {
       if (mode == DatabaseRestoreMode.replace) {
         return _replaceBackupSnapshot(txn, snapshot);
       }
       return _mergeBackupSnapshot(txn, snapshot);
     });
+    notifyFinanceChanged();
+    return result;
   }
 
   Future<DatabaseRestoreResult> _replaceBackupSnapshot(
@@ -831,13 +995,13 @@ class DatabaseHelper {
       await txn.insert('categories', row);
     }
     for (final row in snapshot.transactions) {
-      await txn.insert('transactions', row);
+      await txn.insert('transactions', _toStorage(row));
     }
     for (final row in snapshot.budgets) {
-      await txn.insert('budgets', row);
+      await txn.insert('budgets', _toStorage(row));
     }
     for (final row in snapshot.recurringRules) {
-      await txn.insert('recurring_rules', row);
+      await txn.insert('recurring_rules', _toStorage(row));
     }
 
     return DatabaseRestoreResult(
@@ -886,36 +1050,20 @@ class DatabaseHelper {
       categoriesAdded++;
     }
 
-    final localTransactions = await txn.query('transactions');
-    final transactionIdentities = <(double, String, int, int, String?)>{
-      for (final row in localTransactions)
-        (
-          (row['amount'] as num).toDouble(),
-          row['type'] as String,
-          row['category_id'] as int,
-          row['timestamp'] as int,
-          row['note'] as String?,
-        ),
-    };
-    for (final row in snapshot.transactions) {
-      final destinationCategoryId = categoryIds[row['category_id'] as int]!;
-      final identity = (
-        (row['amount'] as num).toDouble(),
-        row['type'] as String,
-        destinationCategoryId,
-        row['timestamp'] as int,
-        row['note'] as String?,
-      );
-      if (!transactionIdentities.add(identity)) {
-        skipped++;
-        continue;
-      }
-      final values = Map<String, Object?>.from(row)
-        ..remove('id')
-        ..['category_id'] = destinationCategoryId;
-      await txn.insert('transactions', values);
-      transactionsAdded++;
-    }
+    transactionsAdded = await _mergeIdentifiedRows(
+      txn,
+      'transactions',
+      snapshot.transactions,
+      categoryIds,
+      (row) => (
+        row['amount_minor'],
+        row['type'],
+        row['category_id'],
+        row['timestamp'],
+        row['note'],
+      ),
+    );
+    skipped += snapshot.transactions.length - transactionsAdded;
 
     final localBudgets = await txn.query('budgets');
     final budgetIdentities = <(int, int, int)>{
@@ -936,45 +1084,26 @@ class DatabaseHelper {
       final values = Map<String, Object?>.from(row)
         ..remove('id')
         ..['category_id'] = destinationCategoryId;
-      await txn.insert('budgets', values);
+      await txn.insert('budgets', _toStorage(values));
       budgetsAdded++;
     }
 
-    final localRules = await txn.query('recurring_rules');
-    final ruleIdentities =
-        <(String, double, int, String, String, int, String?)>{
-          for (final row in localRules)
-            (
-              (row['name'] as String).trim().toLowerCase(),
-              (row['amount'] as num).toDouble(),
-              row['category_id'] as int,
-              row['type'] as String,
-              row['frequency'] as String,
-              row['first_due'] as int,
-              row['note'] as String?,
-            ),
-        };
-    for (final row in snapshot.recurringRules) {
-      final destinationCategoryId = categoryIds[row['category_id'] as int]!;
-      final identity = (
+    recurringRulesAdded = await _mergeIdentifiedRows(
+      txn,
+      'recurring_rules',
+      snapshot.recurringRules,
+      categoryIds,
+      (row) => (
         (row['name'] as String).trim().toLowerCase(),
-        (row['amount'] as num).toDouble(),
-        destinationCategoryId,
-        row['type'] as String,
-        row['frequency'] as String,
-        row['first_due'] as int,
-        row['note'] as String?,
-      );
-      if (!ruleIdentities.add(identity)) {
-        skipped++;
-        continue;
-      }
-      final values = Map<String, Object?>.from(row)
-        ..remove('id')
-        ..['category_id'] = destinationCategoryId;
-      await txn.insert('recurring_rules', values);
-      recurringRulesAdded++;
-    }
+        row['amount_minor'],
+        row['category_id'],
+        row['type'],
+        row['frequency'],
+        row['first_due'],
+        row['note'],
+      ),
+    );
+    skipped += snapshot.recurringRules.length - recurringRulesAdded;
 
     return DatabaseRestoreResult(
       mode: DatabaseRestoreMode.merge,
@@ -984,6 +1113,46 @@ class DatabaseHelper {
       recurringRulesAdded: recurringRulesAdded,
       skippedRecords: skipped,
     );
+  }
+
+  // New backups have permanent IDs. For older files, consume each matching
+  // local row once. Two equal purchases in one file are still two purchases.
+  Future<int> _mergeIdentifiedRows(
+    Transaction txn,
+    String table,
+    List<Map<String, Object?>> rows,
+    Map<int, int> categoryIds,
+    Record Function(Map<String, Object?>) legacyKey,
+  ) async {
+    if (rows.isEmpty) return 0;
+    final legacy = rows.first['uuid'] == null;
+    final local = await txn.query(table, columns: legacy ? null : ['uuid']);
+    final ids = {for (final row in local) row['uuid']};
+    final counts = <Record, int>{};
+    if (legacy) {
+      for (final row in local) {
+        counts.update(legacyKey(row), (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    var added = 0;
+    for (final row in rows) {
+      final values = _toStorage(row)
+        ..remove('id')
+        ..['category_id'] = categoryIds[row['category_id'] as int]!;
+      if (legacy) {
+        final key = legacyKey(values);
+        final count = counts[key] ?? 0;
+        if (count > 0) {
+          counts[key] = count - 1;
+          continue;
+        }
+      } else if (!ids.add(values['uuid'])) {
+        continue;
+      }
+      await txn.insert(table, values);
+      added++;
+    }
+    return added;
   }
 
   /// Replaces editable fields; a null [note] clears an existing note.
@@ -1004,7 +1173,7 @@ class DatabaseHelper {
     );
     return (await database).update(
       'transactions',
-      values,
+      _toStorage(values, creating: false),
       where: 'id = ?',
       whereArgs: [id],
     );

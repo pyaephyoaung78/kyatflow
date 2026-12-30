@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/money.dart';
 import '../../../../core/widgets/finance_widgets.dart';
 import '../../../transactions/domain/entities/transaction_category.dart';
 import '../../../transactions/domain/entities/transaction_entry.dart';
@@ -90,9 +91,8 @@ class _BudgetManagementScreenState
                       onRetry: _refresh,
                     ),
                     data: (items) {
-                      final planned = items.fold<double>(
-                        0,
-                        (total, item) => total + item.amountLimit,
+                      final planned = Money.sum(
+                        items.map((item) => item.amountLimit),
                       );
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

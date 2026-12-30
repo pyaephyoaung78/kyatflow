@@ -1,85 +1,85 @@
+import '../../../../core/utils/money.dart';
+
 class AmountExpressionEvaluator {
   const AmountExpressionEvaluator();
 
   static const operators = {'+', '-', '×', '÷'};
 
   double evaluate(String expression) {
-    if (expression.isEmpty) {
-      throw const FormatException('Enter an amount');
-    }
+    final result = _calculate(expression);
+    final value = result.numerator / result.denominator;
+    if (!value.isFinite) throw const FormatException('The result is too large');
+    return value;
+  }
 
-    final numbers = <double>[];
-    final parsedOperators = <String>[];
-    final currentNumber = StringBuffer();
-
-    for (final character in expression.split('')) {
-      if (operators.contains(character)) {
-        _pushNumber(currentNumber, numbers);
-        parsedOperators.add(character);
-      } else if (_isDigit(character) || character == '.') {
-        currentNumber.write(character);
-      } else {
-        throw FormatException('Unsupported character: $character');
-      }
-    }
-    _pushNumber(currentNumber, numbers);
-
-    if (numbers.length != parsedOperators.length + 1) {
-      throw const FormatException('Complete the calculation');
-    }
-
-    // Resolve multiplication and division first, retaining addition and
-    // subtraction for a second left-to-right pass.
-    final reducedNumbers = <double>[numbers.first];
-    final reducedOperators = <String>[];
-    for (var index = 0; index < parsedOperators.length; index++) {
-      final operator = parsedOperators[index];
-      final right = numbers[index + 1];
-      if (operator == '×' || operator == '÷') {
-        final left = reducedNumbers.removeLast();
-        if (operator == '÷' && right == 0) {
-          throw const FormatException('Cannot divide by zero');
-        }
-        reducedNumbers.add(operator == '×' ? left * right : left / right);
-      } else {
-        reducedOperators.add(operator);
-        reducedNumbers.add(right);
-      }
-    }
-
-    var total = reducedNumbers.first;
-    for (var index = 0; index < reducedOperators.length; index++) {
-      total = reducedOperators[index] == '+'
-          ? total + reducedNumbers[index + 1]
-          : total - reducedNumbers[index + 1];
-    }
-    if (!total.isFinite) {
+  /// Round once, after all operators, so 1 ÷ 3 × 3 is exactly 1.
+  double evaluateMoney(String expression) {
+    final result = _calculate(expression);
+    final scaled = result.numerator.abs() * BigInt.from(100);
+    final units = (scaled + (result.denominator >> 1)) ~/ result.denominator;
+    if (units > BigInt.from(Money.maxMinor)) {
       throw const FormatException('The result is too large');
     }
-    return total;
+    return units.toInt() * result.numerator.sign.toInt() / 100;
   }
 
-  /// Matches the precision displayed and stored by the entry form.
-  double evaluateMoney(String expression) {
-    final value = evaluate(expression);
-    return (value * 100).roundToDouble() / 100;
-  }
-
-  void _pushNumber(StringBuffer buffer, List<double> numbers) {
-    final token = buffer.toString();
-    if (token.isEmpty || token == '.') {
-      throw const FormatException('Complete the calculation');
+  _Fraction _calculate(String expression) {
+    if (expression.isEmpty) throw const FormatException('Enter an amount');
+    var total = _Fraction(BigInt.zero, BigInt.one);
+    var term = total;
+    var operator = '+';
+    var start = 0;
+    for (var i = 0; i <= expression.length; i++) {
+      if (i < expression.length && !operators.contains(expression[i])) continue;
+      final token = expression.substring(start, i);
+      if (token.isEmpty || token == '.') {
+        throw const FormatException('Complete the calculation');
+      }
+      final operand = _Fraction.parse(token);
+      // Accumulate a product before adding it to the running total.
+      switch (operator) {
+        case '+':
+        case '-':
+          total = total + term;
+          term = operator == '+' ? operand : -operand;
+        case '×':
+          term = term * operand;
+        case '÷':
+          if (operand.numerator == BigInt.zero) {
+            throw const FormatException('Cannot divide by zero');
+          }
+          term = term * _Fraction(operand.denominator, operand.numerator);
+      }
+      if (i < expression.length) operator = expression[i];
+      start = i + 1;
     }
-    final parsed = double.tryParse(token);
-    if (parsed == null || !parsed.isFinite) {
+    return total + term;
+  }
+}
+
+/// A keypad expression is bounded to 48 characters, so exact intermediate
+/// fractions stay small even when an operand has a repeating decimal result.
+class _Fraction {
+  const _Fraction(this.numerator, this.denominator);
+  final BigInt numerator;
+  final BigInt denominator;
+
+  factory _Fraction.parse(String token) {
+    if (!RegExp(r'^[0-9]*\.?[0-9]*$').hasMatch(token)) {
       throw const FormatException('Enter a valid amount');
     }
-    numbers.add(parsed);
-    buffer.clear();
+    final parts = token.split('.');
+    return _Fraction(
+      BigInt.parse(parts.join(), radix: 10),
+      BigInt.from(10).pow(parts.length == 1 ? 0 : parts.last.length),
+    );
   }
 
-  bool _isDigit(String character) {
-    final code = character.codeUnitAt(0);
-    return code >= 48 && code <= 57;
-  }
+  _Fraction operator -() => _Fraction(-numerator, denominator);
+  _Fraction operator +(_Fraction other) => _Fraction(
+    numerator * other.denominator + other.numerator * denominator,
+    denominator * other.denominator,
+  );
+  _Fraction operator *(_Fraction other) =>
+      _Fraction(numerator * other.numerator, denominator * other.denominator);
 }

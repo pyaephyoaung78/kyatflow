@@ -33,15 +33,26 @@ abstract final class RecurrenceSchedule {
     String frequency,
     DateTime reference,
   ) {
-    var occurrence = firstDue;
-    var iterations = 0;
-    while (!occurrence.isAfter(reference)) {
-      if (++iterations > 1200) {
-        throw StateError('Recurring schedule exceeds 1200 occurrences.');
-      }
-      occurrence = nextOccurrence(occurrence, frequency, anchor: firstDue);
-    }
-    return occurrence;
+    if (firstDue.isAfter(reference)) return firstDue;
+    // Jump directly to the reference period. Skipping a long pause should
+    // never depend on the catch-up limit for actual database writes.
+    final date = firstDue.isUtc ? reference.toUtc() : reference.toLocal();
+    final year = date.year;
+    final month = frequency == 'yearly' ? firstDue.month : date.month;
+    final day = switch (frequency) {
+      'daily' => date.day,
+      'weekly' => date.day - (date.weekday - firstDue.weekday) % 7,
+      'monthly' || 'yearly' => firstDue.day.clamp(1, _daysInMonth(year, month)),
+      _ => throw ArgumentError.value(
+        frequency,
+        'frequency',
+        'Invalid frequency',
+      ),
+    };
+    final candidate = _dateLike(firstDue, year, month, day);
+    return candidate.isAfter(reference)
+        ? candidate
+        : nextOccurrence(candidate, frequency, anchor: firstDue);
   }
 
   static DateTime _nextMonth(DateTime current, DateTime anchor) {

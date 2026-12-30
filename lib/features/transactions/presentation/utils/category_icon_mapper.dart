@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 IconData categoryIconFromKey(String? key) {
   return switch (key) {
-    'restaurant' || 'food' => CupertinoIcons.cart,
+    'restaurant' || 'food' => Icons.restaurant_rounded,
+    'treat' || 'dessert' => Icons.icecream_outlined,
+    'snack' || 'snacks' => Icons.cookie_outlined,
     'directions_bus' || 'transport' => CupertinoIcons.car_detailed,
     'shopping_bag' || 'shopping' => CupertinoIcons.bag,
     'receipt_long' || 'bills' => CupertinoIcons.doc_text,
@@ -34,6 +36,9 @@ IconData categoryIconFromKey(String? key) {
 String categoryIconLabel(String key) {
   return switch (key) {
     'restaurant' => 'Food',
+    'food' => 'Food',
+    'treat' => 'Treat or dessert',
+    'snack' => 'Snack',
     'directions_bus' => 'Transport',
     'shopping_bag' => 'Shopping',
     'receipt_long' => 'Bills',

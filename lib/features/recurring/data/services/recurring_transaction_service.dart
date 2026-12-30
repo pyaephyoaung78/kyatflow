@@ -1,3 +1,5 @@
+import 'package:uuid/uuid.dart';
+
 import '../../../../core/database/database_helper.dart';
 import '../../../../core/utils/recurrence_schedule.dart';
 
@@ -21,7 +23,10 @@ class RecurringTransactionService {
     required DatabaseHelper databaseHelper,
     DateTime Function()? clock,
   }) {
-    return RecurringTransactionService._(databaseHelper, clock ?? DateTime.now);
+    return RecurringTransactionService._(
+      databaseHelper,
+      clock ?? databaseHelper.clock,
+    );
   }
 
   RecurringTransactionService._(this._databaseHelper, this._clock);
@@ -34,10 +39,11 @@ class RecurringTransactionService {
   Future<RecurringExecutionResult> executeDueTransactions() async {
     final now = _clock();
     final database = await _databaseHelper.database;
-    return database.transaction((txn) async {
+    final result = await database.transaction((txn) async {
       final rules = await txn.query(
         'recurring_rules',
-        where: 'is_active = 1',
+        where: 'is_active = 1 AND next_due <= ?',
+        whereArgs: [now.millisecondsSinceEpoch],
         orderBy: 'next_due ASC, id ASC',
       );
       var rulesExecuted = 0;
@@ -63,16 +69,30 @@ class RecurringTransactionService {
               '$_maximumCatchUpOccurrences missed occurrences.',
             );
           }
-          await txn.insert('transactions', {
-            'amount': rule['amount'],
-            'type': rule['type'],
-            'category_id': rule['category_id'],
-            'timestamp': occurrence.millisecondsSinceEpoch,
-            'note': _transactionNote(rule),
-          });
+          // Restoring a newer backup may already have supplied this occurrence.
+          final uuid = const Uuid().v5(
+            rule['uuid'] as String,
+            occurrence.millisecondsSinceEpoch.toString(),
+          );
+          final existing = await txn.query(
+            'transactions',
+            columns: ['id'],
+            where: 'uuid = ?',
+            whereArgs: [uuid],
+          );
+          if (existing.isEmpty) {
+            await txn.insert('transactions', {
+              'uuid': uuid,
+              'amount_minor': rule['amount_minor'],
+              'type': rule['type'],
+              'category_id': rule['category_id'],
+              'timestamp': occurrence.millisecondsSinceEpoch,
+              'note': _transactionNote(rule),
+            });
+            transactionsCreated++;
+          }
           latestExecution = occurrence;
           ruleTransactionCount++;
-          transactionsCreated++;
           occurrence = RecurrenceSchedule.nextOccurrence(
             occurrence,
             frequency,
@@ -99,6 +119,8 @@ class RecurringTransactionService {
         transactionsCreated: transactionsCreated,
       );
     });
+    if (result.rulesExecuted > 0) _databaseHelper.notifyFinanceChanged();
+    return result;
   }
 
   String _transactionNote(Map<String, Object?> rule) {

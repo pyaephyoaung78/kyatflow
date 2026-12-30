@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
                 Text('Local-first by design', style: AppTheme.section),
                 SizedBox(height: 8),
                 Text(
-                  'Your money is personal. Your records stay on this device.',
+                  'Kyat Flow stores your records locally. Device backups may include them.',
                   style: AppTheme.caption,
                 ),
               ],

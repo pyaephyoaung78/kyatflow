@@ -19,10 +19,13 @@ class TransactionListTile extends StatelessWidget {
     final income = transaction.type == TransactionType.income;
     final note = transaction.note?.trim();
     final hasNote = note != null && note.isNotEmpty;
-    final metadata = showDate
+    final dateAndTime = showDate
         ? '${formatShortDate(transaction.timestamp)} · '
               '${formatTransactionTime(transaction.timestamp)}'
         : formatTransactionTime(transaction.timestamp);
+    final metadata = transaction.timestamp.isAfter(DateTime.now())
+        ? 'Scheduled · $dateAndTime'
+        : dateAndTime;
     final amount = Text(
       '${income ? '+' : '−'}${formatMoney(transaction.amount)}',
       style: TextStyle(

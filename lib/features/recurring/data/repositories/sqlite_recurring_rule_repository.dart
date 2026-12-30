@@ -6,7 +6,11 @@ import '../../domain/repositories/recurring_rule_repository.dart';
 import '../models/recurring_rule_model.dart';
 
 class SqliteRecurringRuleRepository implements RecurringRuleRepository {
-  SqliteRecurringRuleRepository(this._databaseHelper);
+  SqliteRecurringRuleRepository(this._databaseHelper) {
+    _externalChanges = _databaseHelper.financeChanges.listen((_) => _publish());
+  }
+
+  late final StreamSubscription<void> _externalChanges;
 
   final DatabaseHelper _databaseHelper;
   final _changes = StreamController<int>.broadcast(sync: true);
@@ -43,9 +47,10 @@ class SqliteRecurringRuleRepository implements RecurringRuleRepository {
   }
 
   @override
-  Future<void> edit(RecurringRule rule) async {
+  Future<void> edit(RecurringRule rule, {bool catchUp = false}) async {
     final affected = await _databaseHelper.updateRecurringRule(
       id: rule.id,
+      catchUp: catchUp,
       name: rule.name,
       amount: rule.amount,
       categoryId: rule.categoryId,
@@ -62,10 +67,15 @@ class SqliteRecurringRuleRepository implements RecurringRuleRepository {
   }
 
   @override
-  Future<void> setActive(int id, {required bool active}) async {
+  Future<void> setActive(
+    int id, {
+    required bool active,
+    bool catchUp = false,
+  }) async {
     final affected = await _databaseHelper.setRecurringRuleActive(
       id,
       active: active,
+      catchUp: catchUp,
     );
     if (affected == 0) throw RecurringRuleNotFoundException(id);
     _publish();
@@ -86,6 +96,7 @@ class SqliteRecurringRuleRepository implements RecurringRuleRepository {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _externalChanges.cancel();
     unawaited(_changes.close());
   }
 }

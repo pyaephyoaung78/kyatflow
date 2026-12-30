@@ -1,3 +1,4 @@
+import '../../../../core/utils/money.dart';
 import '../../domain/entities/category_spending.dart';
 import '../../domain/value_objects/transaction_date_filter.dart';
 
@@ -25,7 +26,7 @@ class AnalyticsState {
     required List<CategorySpending> categories,
     this.error,
   }) : categories = List.unmodifiable(categories),
-       totalExpense = categories.fold(0, (total, item) => total + item.amount);
+       totalExpense = Money.sum(categories.map((item) => item.amount));
 
   factory AnalyticsState.initial(DateTime now) {
     return AnalyticsState(
