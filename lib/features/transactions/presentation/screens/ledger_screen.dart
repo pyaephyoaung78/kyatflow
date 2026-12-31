@@ -1,3 +1,5 @@
+import '../../../../core/language.dart';
+import '../../data/models/transaction_model.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +35,13 @@ class LedgerScreen extends ConsumerWidget {
 
     return FinancePage(
       title: 'Transaction history',
+      trailing: IconButton(
+        tooltip: context.tr('Search'),
+        icon: const Icon(CupertinoIcons.search),
+        onPressed: () => Navigator.of(
+          context,
+        ).push<void>(MaterialPageRoute(builder: (_) => const _SearchScreen())),
+      ),
       onRefresh: () => ref.read(ledgerStateProvider.notifier).refresh(),
       children: [
         _MonthNavigator(
@@ -73,7 +82,9 @@ class LedgerScreen extends ConsumerWidget {
           dateLabel: state.hasCustomDateRange
               ? formatDateRange(state.customStart!, state.customEnd!)
               : 'Date',
-          categoryLabel: selectedCategory?.name ?? 'Category',
+          categoryLabel: selectedCategory == null
+              ? context.tr('Category')
+              : context.categoryLabel(selectedCategory.name),
           dateActive: state.hasCustomDateRange,
           categoryActive: state.categoryId != null,
           onDateTap: () => _showDateFilter(context, ref, state),
@@ -84,10 +95,10 @@ class LedgerScreen extends ConsumerWidget {
                     .read(ledgerStateProvider.notifier)
                     .clearAdvancedFilters(),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(4, 12, 4, 24),
           child: Text(
-            'Tap an entry to edit or delete it.',
+            context.tr('Tap an entry to edit or delete it.'),
             style: AppTheme.caption,
           ),
         ),
@@ -117,7 +128,7 @@ class LedgerScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
               child: Text(
-                formatLedgerDate(group.key, DateTime.now()),
+                context.tr(formatLedgerDate(group.key, DateTime.now())),
                 style: AppTheme.caption.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
@@ -147,31 +158,46 @@ class LedgerScreen extends ConsumerWidget {
     final action = await showCupertinoModalPopup<_DateFilterAction>(
       context: context,
       builder: (context) => CupertinoActionSheet(
-        title: const Text('Filter by date'),
-        message: const Text('Choose a quick range or select exact dates.'),
+        title: Text(
+          context.tr('Filter by date'),
+          style: AppTheme.localizedText,
+        ),
+        message: Text(
+          context.tr('Choose a quick range or select exact dates.'),
+          style: AppTheme.localizedText,
+        ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () =>
                 Navigator.pop(context, _DateFilterAction.entireMonth),
-            child: Text('Entire ${formatMonth(state.activeMonth)}'),
+            child: Text(
+              context.tr('Entire ${formatMonth(state.activeMonth)}'),
+              style: AppTheme.localizedText,
+            ),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, _DateFilterAction.today),
-            child: const Text('Today'),
+            child: Text(context.tr('Today'), style: AppTheme.localizedText),
           ),
           CupertinoActionSheetAction(
             onPressed: () =>
                 Navigator.pop(context, _DateFilterAction.lastSevenDays),
-            child: const Text('Last 7 days'),
+            child: Text(
+              context.tr('Last 7 days'),
+              style: AppTheme.localizedText,
+            ),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, _DateFilterAction.custom),
-            child: const Text('Choose date range'),
+            child: Text(
+              context.tr('Choose date range'),
+              style: AppTheme.localizedText,
+            ),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
         ),
       ),
     );
@@ -198,7 +224,7 @@ class LedgerScreen extends ConsumerWidget {
             start: initialStart,
             end: initialEnd ?? initialStart,
           ),
-          helpText: 'Choose transaction dates',
+          helpText: context.tr('Choose transaction dates'),
           saveText: 'Apply',
         );
         if (range != null) {
@@ -242,46 +268,73 @@ class LedgerScreen extends ConsumerWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not load categories')),
+        SnackBar(content: Text(context.tr('Could not load categories'))),
       );
     }
   }
 
-  Future<void> _showTransactionActions(
+  static Future<void> _showTransactionActions(
     BuildContext context,
     WidgetRef ref,
     TransactionEntry transaction,
   ) async {
+    if (transaction.id < 0) {
+      await editTransaction(context, ref, transaction);
+      return;
+    }
     final note = transaction.note?.trim();
     final action = await showCupertinoModalPopup<_TransactionAction>(
       context: context,
       builder: (context) => CupertinoActionSheet(
-        title: Text(transaction.categoryName ?? 'Transaction'),
+        title: Text(
+          transaction.categoryName == null
+              ? context.tr('Transaction')
+              : context.categoryLabel(transaction.categoryName!),
+          style: AppTheme.localizedText,
+        ),
         message: Text(
-          '${formatMoney(transaction.amount)} · '
-          '${formatShortDate(transaction.timestamp)} · '
-          '${formatTransactionTime(transaction.timestamp)}'
+          '${context.tr(formatMoney(transaction.amount))} · '
+          '${context.tr(formatFullDate(transaction.timestamp))} · '
+          '${context.tr(formatTransactionTime(transaction.timestamp))}'
           '${note == null || note.isEmpty ? '' : '\n$note'}',
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, _TransactionAction.edit),
-            child: const Text('Edit transaction'),
+            child: Text(
+              context.tr('Edit transaction'),
+              style: AppTheme.localizedText,
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () =>
+                Navigator.pop(context, _TransactionAction.duplicate),
+            child: Text(
+              context.tr('Duplicate transaction'),
+              style: AppTheme.localizedText,
+            ),
           ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, _TransactionAction.delete),
-            child: const Text('Delete transaction'),
+            child: Text(
+              context.tr('Delete transaction'),
+              style: AppTheme.localizedText,
+            ),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
         ),
       ),
     );
     if (!context.mounted || action == null) return;
     switch (action) {
+      case _TransactionAction.duplicate:
+        await editTransaction(context, ref, transaction, duplicate: true);
+        return;
       case _TransactionAction.edit:
         await editTransaction(context, ref, transaction);
         return;
@@ -291,7 +344,7 @@ class LedgerScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmDelete(
+  static Future<void> _confirmDelete(
     BuildContext context,
     WidgetRef ref,
     TransactionEntry transaction,
@@ -299,19 +352,25 @@ class LedgerScreen extends ConsumerWidget {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: const Text('Delete this transaction?'),
-        content: const Text(
-          'This removes it from your balance and reports. This cannot be undone.',
+        title: Text(
+          context.tr('Delete this transaction?'),
+          style: AppTheme.localizedText,
+        ),
+        content: Text(
+          context.tr(
+            'This removes it from your balance and reports. This cannot be undone.',
+          ),
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.tr('Delete'), style: AppTheme.localizedText),
           ),
         ],
       ),
@@ -321,13 +380,15 @@ class LedgerScreen extends ConsumerWidget {
     try {
       await ref.read(ledgerStateProvider.notifier).delete(transaction.id);
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Transaction deleted')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.tr('Transaction deleted'))),
+      );
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not delete this transaction')),
+        SnackBar(
+          content: Text(context.tr('Could not delete this transaction')),
+        ),
       );
     }
   }
@@ -359,22 +420,24 @@ class _MonthNavigator extends StatelessWidget {
           children: [
             IconButton(
               key: const ValueKey('history_previous_month'),
-              tooltip: 'Previous month',
+              tooltip: context.tr('Previous month'),
               onPressed: onPrevious,
               icon: const Icon(CupertinoIcons.chevron_left, size: 19),
             ),
             Expanded(
               child: Text(
-                customStart != null && customEnd != null
-                    ? formatDateRange(customStart!, customEnd!)
-                    : formatMonth(month),
+                context.tr(
+                  customStart != null && customEnd != null
+                      ? formatDateRange(customStart!, customEnd!)
+                      : formatMonth(month),
+                ),
                 textAlign: TextAlign.center,
                 style: AppTheme.section,
               ),
             ),
             IconButton(
               key: const ValueKey('history_next_month'),
-              tooltip: 'Next month',
+              tooltip: context.tr('Next month'),
               onPressed: canGoNext ? onNext : null,
               icon: const Icon(CupertinoIcons.chevron_right, size: 19),
             ),
@@ -411,7 +474,7 @@ class _HistoryFilterBar extends StatelessWidget {
         child: _FilterButton(
           key: const ValueKey('history_date_filter'),
           icon: CupertinoIcons.calendar,
-          label: dateLabel,
+          label: context.tr(dateLabel),
           active: dateActive,
           onTap: onDateTap,
         ),
@@ -432,7 +495,7 @@ class _HistoryFilterBar extends StatelessWidget {
           key: const ValueKey('clear_history_filters'),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
           onPressed: onClear,
-          child: const Text('Clear', style: TextStyle(fontSize: 13)),
+          child: Text(context.tr('Clear'), style: TextStyle(fontSize: 13)),
         ),
       ],
     ],
@@ -511,9 +574,12 @@ class _CategoryFilterSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(20, 4, 20, 14),
-            child: Text('Filter by category', style: AppTheme.section),
+            child: Text(
+              context.tr('Filter by category'),
+              style: AppTheme.section,
+            ),
           ),
           Flexible(
             child: ListView(
@@ -524,7 +590,7 @@ class _CategoryFilterSheet extends StatelessWidget {
                 _CategoryFilterRow(
                   key: const ValueKey('history_category_all'),
                   icon: CupertinoIcons.square_grid_2x2,
-                  title: 'All categories',
+                  title: context.tr('All categories'),
                   selected: selectedId == null,
                   onTap: () => Navigator.pop(context, _allCategoriesId),
                 ),
@@ -532,7 +598,7 @@ class _CategoryFilterSheet extends StatelessWidget {
                   _CategoryFilterRow(
                     key: ValueKey('history_category_${category.id}'),
                     icon: categoryIconFromKey(category.icon),
-                    title: category.name,
+                    title: context.categoryLabel(category.name),
                     subtitle: showType
                         ? (category.type == TransactionType.income
                               ? 'Income'
@@ -590,7 +656,7 @@ class _CategoryFilterRow extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
-                  Text(subtitle!, style: AppTheme.caption),
+                  Text(context.tr(subtitle!), style: AppTheme.caption),
                 ],
               ],
             ),
@@ -611,4 +677,105 @@ const _allCategoriesId = -1;
 
 enum _DateFilterAction { entireMonth, today, lastSevenDays, custom }
 
-enum _TransactionAction { edit, delete }
+enum _TransactionAction { edit, duplicate, delete }
+
+final _searchProvider = FutureProvider.autoDispose
+    .family<List<TransactionEntry>, (String, int, bool)>((ref, params) async {
+      ref.watch(transactionRevisionProvider);
+      final (query, limit, localized) = params;
+      final aliases = localized
+          ? [
+              for (final key in standardCategoryNames)
+                if (myanmar[key]?.contains(query) == true) key,
+            ]
+          : <String>[];
+      final rows = await ref
+          .watch(databaseHelperProvider)
+          .getTransactionDetails(
+            search: query,
+            categoryMatches: aliases,
+            matchCash: localized && myanmar['Cash']!.contains(query),
+            limit: limit + 1,
+          );
+      return [for (final row in rows) TransactionModel.fromMap(row).toEntity()];
+    });
+
+class _SearchScreen extends ConsumerStatefulWidget {
+  const _SearchScreen();
+  @override
+  ConsumerState<_SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<_SearchScreen> {
+  String query = '';
+  int limit = 50;
+  @override
+  Widget build(BuildContext context) {
+    final provider = _searchProvider((query, limit, context.burmese));
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('Search all dates'))),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                autofocus: true,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: context.tr('Note, category, wallet or amount'),
+                ),
+                onChanged: (text) => setState(() {
+                  query = asciiDigits(text.trim());
+                  limit = 50;
+                }),
+              ),
+            ),
+            Expanded(
+              child: ref
+                  .watch(provider)
+                  .when(
+                    loading: () => const FinanceLoading(),
+                    error: (_, _) => Center(
+                      child: TextButton(
+                        onPressed: () => ref.invalidate(provider),
+                        child: Text(context.tr('Try again')),
+                      ),
+                    ),
+                    data: (entries) => entries.isEmpty
+                        ? Center(
+                            child: Text(context.tr('No matching transactions')),
+                          )
+                        : ListView.builder(
+                            key: ValueKey(query),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            itemCount: entries.length,
+                            itemBuilder: (context, i) {
+                              if (i == limit) {
+                                return TextButton(
+                                  onPressed: () => setState(() => limit += 50),
+                                  child: Text(context.tr('Show more')),
+                                );
+                              }
+                              final entry = entries[i];
+                              return TransactionListTile(
+                                transaction: entry,
+                                showDate: true,
+                                onTap: () =>
+                                    LedgerScreen._showTransactionActions(
+                                      context,
+                                      ref,
+                                      entry,
+                                    ),
+                              );
+                            },
+                          ),
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

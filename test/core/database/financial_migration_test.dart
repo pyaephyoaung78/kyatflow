@@ -76,7 +76,7 @@ void main() {
     () async {
       await createLegacy();
       final db = await helper.database;
-      expect(await db.getVersion(), 6);
+      expect(await db.getVersion(), DatabaseHelper.databaseVersion);
       expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
       final snapshot = await helper.getBackupSnapshot();
       expect(snapshot.categories.single['is_archived'], 1);
@@ -104,6 +104,57 @@ void main() {
       expect(id, 100);
     },
   );
+
+  test('v6 upgrades to Cash without rounding or replacing permanent IDs', () async {
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 6,
+        onCreate: (db, _) async {
+          await db.execute(
+            "CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,type TEXT,icon TEXT,color INTEGER,is_archived INTEGER, UNIQUE(id,type))",
+          );
+          await db.execute(
+            "CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,uuid TEXT,amount_minor INTEGER,type TEXT,category_id INTEGER,timestamp INTEGER,note TEXT)",
+          );
+          await db.execute(
+            "CREATE TABLE budgets (id INTEGER PRIMARY KEY AUTOINCREMENT,amount_limit_minor INTEGER,category_id INTEGER,month INTEGER,year INTEGER,alert_percentage REAL)",
+          );
+          await db.execute(
+            "CREATE TABLE recurring_rules (id INTEGER PRIMARY KEY AUTOINCREMENT,uuid TEXT,name TEXT,amount_minor INTEGER,category_id INTEGER,type TEXT,frequency TEXT,first_due INTEGER,next_due INTEGER,last_executed INTEGER,is_active INTEGER,note TEXT)",
+          );
+          await db.execute(
+            "INSERT INTO categories VALUES(7,'Food','expense','food',1,0)",
+          );
+          await db.execute(
+            "INSERT INTO transactions VALUES(10,'a0767c90-cb2d-4062-8c6d-6eb9493b6e51',105,'expense',7,111,'snack')",
+          );
+          await db.execute("INSERT INTO budgets VALUES(9,2575,7,12,2026,80)");
+          await db.execute(
+            "INSERT INTO recurring_rules VALUES(6,'63a57491-85ee-450f-8a1e-dc90bad0c4a0','Lunch',250,7,'expense','daily',111,222,111,0,NULL)",
+          );
+        },
+      ),
+    );
+    await old.close();
+    final snapshot = await helper.getBackupSnapshot();
+    expect(snapshot.transactions.single['wallet_id'], 'cash');
+    expect(
+      snapshot.transactions.single['uuid'],
+      'a0767c90-cb2d-4062-8c6d-6eb9493b6e51',
+    );
+    expect(
+      snapshot.recurringRules.single['uuid'],
+      '63a57491-85ee-450f-8a1e-dc90bad0c4a0',
+    );
+    expect(snapshot.recurringRules.single['wallet_id'], 'cash');
+    expect(snapshot.budgets.single['amount_limit'], 25.75);
+    expect((await helper.getWallets()).single.balanceMinor, -105);
+    expect(
+      await (await helper.database).rawQuery('PRAGMA foreign_key_check'),
+      isEmpty,
+    );
+  });
 
   test('unrepresentable legacy amount rolls back the entire upgrade', () async {
     await createLegacy(amount: 0.001);

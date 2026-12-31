@@ -1,3 +1,6 @@
+import '../../../planning/planning_screen.dart';
+import 'package:kyatflow/core/language.dart';
+import '../../../wallets/wallets_screen.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,11 +26,18 @@ class RecurringRulesScreen extends ConsumerWidget {
     final rules = ref.watch(recurringRulesProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Recurring transactions'),
+        title: Text(context.tr('Recurring transactions')),
         actions: [
           IconButton(
+            tooltip: context.tr('Upcoming bills'),
+            icon: const Icon(Icons.event_note_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const PlanningScreen()),
+            ),
+          ),
+          IconButton(
             key: const ValueKey('add_recurring_rule'),
-            tooltip: 'Add recurring transaction',
+            tooltip: context.tr('Add recurring transaction'),
             onPressed: () => _openEditor(context, ref),
             icon: const Icon(CupertinoIcons.add, size: 23),
           ),
@@ -47,12 +57,12 @@ class RecurringRulesScreen extends ConsumerWidget {
                 ),
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(4, 0, 4, 24),
                     child: Text(
-                      'Kyat Flow automatically records active rules when they '
-                      'become due. Paused rules keep their schedule without '
-                      'creating transactions.',
+                      context.tr(
+                        'Automatic rules record entries when due. Confirm manual bills in Financial planning. Paused rules keep their schedule.',
+                      ),
                       style: AppTheme.caption,
                     ),
                   ),
@@ -143,7 +153,9 @@ class RecurringRulesScreen extends ConsumerWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the recurring editor.')),
+        SnackBar(
+          content: Text(context.tr('Could not open the recurring editor.')),
+        ),
       );
     }
   }
@@ -171,7 +183,7 @@ class RecurringRulesScreen extends ConsumerWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update this rule.')),
+        SnackBar(content: Text(context.tr('Could not update this rule.'))),
       );
     }
   }
@@ -233,18 +245,31 @@ class _RuleGroup extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (rule.walletName != null)
+                        Text(
+                          rule.walletId == 'cash' && rule.walletName == 'Cash'
+                              ? context.tr('Cash')
+                              : rule.walletName!,
+                          style: AppTheme.caption,
+                        ),
+                      if (rule.manual)
+                        Text(context.tr('Manual'), style: AppTheme.caption),
                       const SizedBox(height: 4),
                       Text(
-                        '${formatMoney(rule.amount)} · ${rule.frequency.label}',
+                        context.tr(
+                          '${formatMoney(rule.amount)} · ${rule.frequency.label}',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.caption,
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        rule.isActive
-                            ? 'Next ${formatFullDate(rule.nextDue)}'
-                            : 'Paused · Next ${formatFullDate(rule.nextDue)}',
+                        context.tr(
+                          rule.isActive
+                              ? 'Next ${formatFullDate(rule.nextDue)}'
+                              : 'Paused · Next ${formatFullDate(rule.nextDue)}',
+                        ),
                         style: AppTheme.caption,
                       ),
                     ],
@@ -283,13 +308,15 @@ class _EmptyRules extends StatelessWidget {
               size: 30,
             ),
             const SizedBox(height: 14),
-            const Text(
-              'No recurring transactions',
+            Text(
+              context.tr('No recurring transactions'),
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Automate regular income and expenses such as salary, rent, or subscriptions.',
+            Text(
+              context.tr(
+                'Automate regular income and expenses such as salary, rent, or subscriptions.',
+              ),
               textAlign: TextAlign.center,
               style: AppTheme.caption,
             ),
@@ -298,7 +325,7 @@ class _EmptyRules extends StatelessWidget {
               key: const ValueKey('add_first_recurring_rule'),
               onPressed: onAdd,
               icon: const Icon(CupertinoIcons.add, size: 18),
-              label: const Text('Add recurring transaction'),
+              label: Text(context.tr('Add recurring transaction')),
             ),
           ],
         ),
@@ -327,6 +354,7 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
   late final TextEditingController _noteController;
   late TransactionType _type;
   late int? _categoryId;
+  String? _walletId;
   late RecurringFrequency _frequency;
   late DateTime _firstDue;
   late bool _isActive;
@@ -355,6 +383,7 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
     );
     _noteController = TextEditingController(text: existing?.note ?? '');
     _type = existing?.type ?? TransactionType.expense;
+    _walletId = existing?.walletId;
     _categoryId = existing?.categoryId;
     _frequency = existing?.frequency ?? RecurringFrequency.monthly;
     final initialDate = existing?.firstDue ?? DateTime.now();
@@ -373,15 +402,22 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final walletState = ref.watch(walletsProvider);
+    if (!walletState.hasValue) return WalletLoadScreen(state: walletState);
+    final wallets = walletState.requireValue;
     final editing = widget.existing != null;
     final categories = _availableCategories;
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          editing ? 'Edit recurring transaction' : 'New recurring transaction',
+          context.tr(
+            editing
+                ? 'Edit recurring transaction'
+                : 'New recurring transaction',
+          ),
         ),
         leading: IconButton(
-          tooltip: 'Cancel',
+          tooltip: context.tr('Cancel'),
           onPressed: _busy ? null : () => Navigator.pop(context),
           icon: const Icon(CupertinoIcons.xmark, size: 20),
         ),
@@ -407,14 +443,22 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                     keyPrefix: 'recurring_type',
                   ),
                   const SizedBox(height: 20),
+                  if (wallets.length > 1) ...[
+                    WalletSelector(
+                      wallets: wallets,
+                      selected: _walletId,
+                      onChanged: (id) => setState(() => _walletId = id),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   TextField(
                     key: const ValueKey('recurring_name'),
                     controller: _nameController,
                     maxLength: 50,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Name',
-                      hintText: 'Home internet',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Name'),
+                      hintText: context.tr('Home internet'),
                       counterText: '',
                     ),
                     onChanged: (_) => setState(() => _error = null),
@@ -426,11 +470,17 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    inputFormatters: [const _MoneyInputFormatter()],
-                    decoration: const InputDecoration(
-                      labelText: 'Amount',
+                    inputFormatters: [
+                      TextInputFormatter.withFunction(
+                        (old, value) =>
+                            value.copyWith(text: asciiDigits(value.text)),
+                      ),
+                      const _MoneyInputFormatter(),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: context.tr('Amount'),
                       hintText: '0',
-                      suffixText: 'Mmk',
+                      suffixText: context.tr('Mmk'),
                     ),
                     style: const TextStyle(
                       fontSize: 21,
@@ -442,8 +492,10 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                   const SizedBox(height: 28),
                   const SectionHeading('Category'),
                   if (categories.isEmpty)
-                    const Text(
-                      'Create an active category for this transaction type first.',
+                    Text(
+                      context.tr(
+                        'Create an active category for this transaction type first.',
+                      ),
                       style: AppTheme.caption,
                     )
                   else
@@ -490,9 +542,9 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                                 color: AppTheme.accent,
                               ),
                               const SizedBox(width: 14),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'First due date',
+                                  context.tr('First due date'),
                                   style: TextStyle(
                                     color: AppTheme.ink,
                                     fontSize: 15,
@@ -501,7 +553,7 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                                 ),
                               ),
                               Text(
-                                formatFullDate(_firstDue),
+                                context.tr(formatFullDate(_firstDue)),
                                 style: AppTheme.caption,
                               ),
                             ],
@@ -518,9 +570,9 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                               color: AppTheme.secondary,
                             ),
                             const SizedBox(width: 14),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'Next transaction',
+                                context.tr('Next transaction'),
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w500,
@@ -528,7 +580,7 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                               ),
                             ),
                             Text(
-                              formatFullDate(_nextDuePreview),
+                              context.tr(formatFullDate(_nextDuePreview)),
                               style: AppTheme.caption,
                             ),
                           ],
@@ -541,9 +593,9 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                         ),
                         child: Row(
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'Active',
+                                context.tr('Active'),
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w500,
@@ -571,15 +623,15 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                     minLines: 2,
                     maxLines: 3,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      hintText: 'Optional details',
+                    decoration: InputDecoration(
+                      hintText: context.tr('Optional details'),
                       counterText: '',
                     ),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
                     Text(
-                      _error!,
+                      context.tr(_error!),
                       style: const TextStyle(
                         color: AppTheme.expense,
                         fontSize: 13,
@@ -597,9 +649,11 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                               color: Colors.white,
                             )
                           : Text(
-                              editing
-                                  ? 'Save changes'
-                                  : 'Add recurring transaction',
+                              context.tr(
+                                editing
+                                    ? 'Save changes'
+                                    : 'Add recurring transaction',
+                              ),
                             ),
                     ),
                   ),
@@ -610,8 +664,8 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
                       onPressed: _confirmDelete,
                       child: _deleting
                           ? const CupertinoActivityIndicator()
-                          : const Text(
-                              'Delete recurring transaction',
+                          : Text(
+                              context.tr('Delete recurring transaction'),
                               style: TextStyle(color: AppTheme.expense),
                             ),
                     ),
@@ -641,7 +695,7 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
           ? DateTime.now().subtract(const Duration(days: 1))
           : DateTime(2000),
       lastDate: DateTime(2100),
-      helpText: 'Choose first due date',
+      helpText: context.tr('Choose first due date'),
     );
     if (picked != null && mounted) {
       setState(() => _firstDue = picked);
@@ -676,6 +730,10 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
           RecurringRuleDraft(
             name: name,
             amount: amount,
+            walletId:
+                _walletId ??
+                ref.read(walletsProvider).value?.firstOrNull?.id ??
+                'cash',
             categoryId: _categoryId!,
             type: _type,
             frequency: _frequency,
@@ -704,6 +762,10 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
             id: existing.id,
             name: name,
             amount: amount,
+            walletId:
+                _walletId ??
+                ref.read(walletsProvider).value?.firstOrNull?.id ??
+                'cash',
             categoryId: _categoryId!,
             type: _type,
             frequency: _frequency,
@@ -760,19 +822,25 @@ class _RecurringRuleEditorState extends ConsumerState<_RecurringRuleEditor> {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: const Text('Delete this recurring transaction?'),
-        content: const Text(
-          'Transactions already created by this rule will remain in History.',
+        title: Text(
+          context.tr('Delete this recurring transaction?'),
+          style: AppTheme.localizedText,
+        ),
+        content: Text(
+          context.tr(
+            'Transactions already created by this rule will remain in History.',
+          ),
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.tr('Delete'), style: AppTheme.localizedText),
           ),
         ],
       ),
@@ -838,7 +906,7 @@ class _CategoryChoice extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              category.name,
+              context.categoryLabel(category.name),
               style: const TextStyle(
                 color: AppTheme.ink,
                 fontSize: 15,
@@ -847,9 +915,9 @@ class _CategoryChoice extends StatelessWidget {
             ),
           ),
           if (category.isArchived)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(right: 10),
-              child: Text('Archived', style: AppTheme.caption),
+              child: Text(context.tr('Archived'), style: AppTheme.caption),
             ),
           Icon(
             selected
@@ -882,25 +950,39 @@ Future<bool?> _chooseResume(BuildContext context, DateTime nextDue) async {
   return showCupertinoModalPopup<bool>(
     context: context,
     builder: (sheet) => CupertinoActionSheet(
-      title: const Text('Resume recurring transaction?'),
+      title: Text(
+        context.tr('Resume recurring transaction?'),
+        style: AppTheme.localizedText,
+      ),
       message: Text(
-        'The first missed entry was due on ${formatFullDate(nextDue)}. '
-        'Choose whether to record entries before today.',
+        context.burmese
+            ? 'ပထမဆုံး ကျန်ခဲ့သောရက်မှာ ${context.tr(formatFullDate(nextDue))} ဖြစ်သည်။ ယနေ့မတိုင်မီ စာရင်းများ ထည့်မလား။'
+            : context.tr(
+                'The first missed entry was due on ${formatFullDate(nextDue)}. '
+                'Choose whether to record entries before today.',
+              ),
+        style: AppTheme.localizedText,
       ),
       actions: [
         CupertinoActionSheetAction(
           isDefaultAction: true,
           onPressed: () => Navigator.pop(sheet, false),
-          child: const Text('Resume from today'),
+          child: Text(
+            context.tr('Resume from today'),
+            style: AppTheme.localizedText,
+          ),
         ),
         CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(sheet, true),
-          child: const Text('Record all missed entries'),
+          child: Text(
+            context.tr('Record all missed entries'),
+            style: AppTheme.localizedText,
+          ),
         ),
       ],
       cancelButton: CupertinoActionSheetAction(
         onPressed: () => Navigator.pop(sheet),
-        child: const Text('Cancel'),
+        child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
       ),
     ),
   );

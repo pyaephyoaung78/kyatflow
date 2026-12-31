@@ -1,3 +1,5 @@
+import '../../../planning/planning_screen.dart';
+import 'package:kyatflow/core/language.dart';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/cupertino.dart';
@@ -27,6 +29,16 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final selected = selectedIndex < 0 ? null : state.categories[selectedIndex];
     return FinancePage(
       title: 'Analytics',
+      trailing: CupertinoButton(
+        padding: EdgeInsets.zero,
+        onPressed: () => Navigator.of(
+          context,
+        ).push<void>(CupertinoPageRoute(builder: (_) => const ReportScreen())),
+        child: Icon(
+          CupertinoIcons.chart_bar,
+          semanticLabel: context.tr('Monthly comparison'),
+        ),
+      ),
       subtitle: 'See where your money goes',
       onRefresh: () => ref.read(analyticsStateProvider.notifier).refresh(),
       children: [
@@ -68,12 +80,16 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 child: Column(
                   children: [
                     Text(
-                      '${formatShortDate(state.range.start)} – ${formatShortDate(state.range.end.subtract(const Duration(days: 1)))}',
+                      context.tr(
+                        '${formatShortDate(state.range.start)} – ${formatShortDate(state.range.end.subtract(const Duration(days: 1)))}',
+                      ),
                       style: AppTheme.caption,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      selected?.categoryName ?? 'Total expenses',
+                      selected == null
+                          ? context.tr('Total expenses')
+                          : context.categoryLabel(selected.categoryName),
                       style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
                   ],
@@ -152,9 +168,11 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                                     FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Text(
-                                        formatMoney(
-                                          selected?.amount ??
-                                              state.totalExpense,
+                                        context.tr(
+                                          formatMoney(
+                                            selected?.amount ??
+                                                state.totalExpense,
+                                          ),
                                         ),
                                         key: const ValueKey('analytics_total'),
                                         style: const TextStyle(
@@ -247,7 +265,7 @@ class _CategoryRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      spending.categoryName,
+                      context.categoryLabel(spending.categoryName),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -256,7 +274,9 @@ class _CategoryRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${spending.transactionCount} ${spending.transactionCount == 1 ? 'transaction' : 'transactions'}',
+                      context.tr(
+                        '${spending.transactionCount} ${spending.transactionCount == 1 ? 'transaction' : 'transactions'}',
+                      ),
                       style: AppTheme.caption,
                     ),
                   ],
@@ -270,7 +290,7 @@ class _CategoryRow extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        formatMoney(spending.amount),
+                        context.tr(formatMoney(spending.amount)),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,

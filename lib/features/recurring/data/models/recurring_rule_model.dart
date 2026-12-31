@@ -5,6 +5,8 @@ class RecurringRuleModel {
   const RecurringRuleModel({
     required this.id,
     required this.name,
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.categoryId,
     required this.type,
@@ -13,6 +15,7 @@ class RecurringRuleModel {
     required this.nextDue,
     required this.lastExecuted,
     required this.isActive,
+    this.manual = false,
     required this.note,
     required this.categoryName,
     required this.categoryIcon,
@@ -22,7 +25,10 @@ class RecurringRuleModel {
   factory RecurringRuleModel.fromMap(Map<String, Object?> map) {
     return RecurringRuleModel(
       id: map['id'] as int,
+      manual: map['manual'] == 1,
       name: map['name'] as String,
+      walletId: map['wallet_id'] as String? ?? 'cash',
+      walletName: map['wallet_name'] as String?,
       amount: (map['amount'] as num).toDouble(),
       categoryId: map['category_id'] as int,
       type: map['type'] as String,
@@ -40,6 +46,8 @@ class RecurringRuleModel {
 
   final int id;
   final String name;
+  final String walletId;
+  final String? walletName;
   final double amount;
   final int categoryId;
   final String type;
@@ -47,7 +55,7 @@ class RecurringRuleModel {
   final int firstDue;
   final int nextDue;
   final int? lastExecuted;
-  final bool isActive;
+  final bool isActive, manual;
   final String? note;
   final String? categoryName;
   final String? categoryIcon;
@@ -56,6 +64,8 @@ class RecurringRuleModel {
   RecurringRule toEntity() => RecurringRule(
     id: id,
     name: name,
+    walletId: walletId,
+    walletName: walletName,
     amount: amount,
     categoryId: categoryId,
     type: TransactionType.fromDatabase(type),
@@ -66,6 +76,7 @@ class RecurringRuleModel {
         ? null
         : DateTime.fromMillisecondsSinceEpoch(lastExecuted!),
     isActive: isActive,
+    manual: manual,
     note: note,
     categoryName: categoryName,
     categoryIcon: categoryIcon,

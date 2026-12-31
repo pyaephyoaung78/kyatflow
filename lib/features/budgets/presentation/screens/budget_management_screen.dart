@@ -1,3 +1,5 @@
+import '../../../planning/planning_screen.dart';
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,11 +47,20 @@ class _BudgetManagementScreenState
     final income = ref.watch(monthlyBudgetIncomeProvider(_activeMonth));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Monthly budgets'),
+        title: Text(context.tr('Monthly budgets')),
         actions: [
           IconButton(
+            tooltip: context.tr('Budget templates'),
+            icon: const Icon(Icons.copy_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => BudgetTools(month: _activeMonth),
+              ),
+            ),
+          ),
+          IconButton(
             key: const ValueKey('add_budget'),
-            tooltip: 'Add budget',
+            tooltip: context.tr('Add budget'),
             onPressed: _openEditor,
             icon: const Icon(CupertinoIcons.add, size: 23),
           ),
@@ -74,11 +85,13 @@ class _BudgetManagementScreenState
                     onPrevious: () => _changeMonth(-1),
                     onNext: () => _changeMonth(1),
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(4, 14, 4, 28),
                     child: Text(
-                      'Set one spending limit for each expense category. '
-                      'Transactions are compared with the limit automatically.',
+                      context.tr(
+                        'Set one spending limit for each expense category. '
+                        'Transactions are compared with the limit automatically.',
+                      ),
                       style: AppTheme.caption,
                     ),
                   ),
@@ -202,7 +215,7 @@ class _BudgetManagementScreenState
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(SnackBar(content: Text(context.tr(message))));
   }
 }
 
@@ -226,20 +239,20 @@ class _MonthNavigator extends StatelessWidget {
           children: [
             IconButton(
               key: const ValueKey('budget_previous_month'),
-              tooltip: 'Previous month',
+              tooltip: context.tr('Previous month'),
               onPressed: onPrevious,
               icon: const Icon(CupertinoIcons.chevron_left, size: 19),
             ),
             Expanded(
               child: Text(
-                formatMonth(month),
+                context.tr(formatMonth(month)),
                 textAlign: TextAlign.center,
                 style: AppTheme.section,
               ),
             ),
             IconButton(
               key: const ValueKey('budget_next_month'),
-              tooltip: 'Next month',
+              tooltip: context.tr('Next month'),
               onPressed: onNext,
               icon: const Icon(CupertinoIcons.chevron_right, size: 19),
             ),
@@ -270,13 +283,15 @@ class _EmptyBudgets extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              'No budgets for ${formatMonth(month)}',
+              context.tr('No budgets for ${formatMonth(month)}'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Add a category limit to start tracking your monthly plan.',
+            Text(
+              context.tr(
+                'Add a category limit to start tracking your monthly plan.',
+              ),
               textAlign: TextAlign.center,
               style: AppTheme.caption,
             ),
@@ -285,7 +300,7 @@ class _EmptyBudgets extends StatelessWidget {
               key: const ValueKey('add_first_budget'),
               onPressed: onAdd,
               icon: const Icon(CupertinoIcons.add, size: 18),
-              label: const Text('Add budget'),
+              label: Text(context.tr('Add budget')),
             ),
           ],
         ),
@@ -341,9 +356,9 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
     final amount = double.tryParse(_amountController.text) ?? 0;
     return Scaffold(
       appBar: AppBar(
-        title: Text(editing ? 'Edit budget' : 'New budget'),
+        title: Text(context.tr(editing ? 'Edit budget' : 'New budget')),
         leading: IconButton(
-          tooltip: 'Cancel',
+          tooltip: context.tr('Cancel'),
           onPressed: _busy ? null : () => Navigator.pop(context),
           icon: const Icon(CupertinoIcons.xmark, size: 20),
         ),
@@ -360,13 +375,15 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
                   Text(
-                    formatMonth(widget.month),
+                    context.tr(formatMonth(widget.month)),
                     textAlign: TextAlign.center,
                     style: AppTheme.section,
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Your spending is measured from the first to the last day of this month.',
+                  Text(
+                    context.tr(
+                      'Your spending is measured from the first to the last day of this month.',
+                    ),
                     textAlign: TextAlign.center,
                     style: AppTheme.caption,
                   ),
@@ -395,10 +412,16 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    inputFormatters: [const _MoneyInputFormatter()],
-                    decoration: const InputDecoration(
+                    inputFormatters: [
+                      TextInputFormatter.withFunction(
+                        (old, value) =>
+                            value.copyWith(text: asciiDigits(value.text)),
+                      ),
+                      const _MoneyInputFormatter(),
+                    ],
+                    decoration: InputDecoration(
                       hintText: '0',
-                      suffixText: 'Mmk',
+                      suffixText: context.tr('Mmk'),
                     ),
                     style: const TextStyle(
                       fontSize: 22,
@@ -410,7 +433,7 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                   if (amount > 0) ...[
                     const SizedBox(height: 8),
                     Text(
-                      formatMoney(amount),
+                      context.tr(formatMoney(amount)),
                       textAlign: TextAlign.right,
                       style: AppTheme.caption,
                     ),
@@ -424,17 +447,19 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                         setState(() => _alertPercentage = value),
                     keyPrefix: 'budget_alert',
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(4, 10, 4, 0),
                     child: Text(
-                      'The progress bar turns amber at this percentage.',
+                      context.tr(
+                        'The progress bar turns amber at this percentage.',
+                      ),
                       style: AppTheme.caption,
                     ),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
                     Text(
-                      _error!,
+                      context.tr(_error!),
                       style: const TextStyle(
                         color: AppTheme.expense,
                         fontSize: 13,
@@ -451,7 +476,11 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                           ? const CupertinoActivityIndicator(
                               color: Colors.white,
                             )
-                          : Text(editing ? 'Save changes' : 'Add budget'),
+                          : Text(
+                              context.tr(
+                                editing ? 'Save changes' : 'Add budget',
+                              ),
+                            ),
                     ),
                   ),
                   if (editing) ...[
@@ -461,8 +490,8 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
                       onPressed: _confirmDelete,
                       child: _deleting
                           ? const CupertinoActivityIndicator()
-                          : const Text(
-                              'Delete budget',
+                          : Text(
+                              context.tr('Delete budget'),
                               style: TextStyle(color: AppTheme.expense),
                             ),
                     ),
@@ -540,19 +569,25 @@ class _BudgetEditorScreenState extends ConsumerState<_BudgetEditorScreen> {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: const Text('Delete this budget?'),
-        content: const Text(
-          'Your transactions will stay unchanged. Only this spending limit will be removed.',
+        title: Text(
+          context.tr('Delete this budget?'),
+          style: AppTheme.localizedText,
+        ),
+        content: Text(
+          context.tr(
+            'Your transactions will stay unchanged. Only this spending limit will be removed.',
+          ),
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.tr('Delete'), style: AppTheme.localizedText),
           ),
         ],
       ),
@@ -614,7 +649,7 @@ class _CategoryChoice extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              category.name,
+              context.categoryLabel(category.name),
               style: const TextStyle(
                 color: AppTheme.ink,
                 fontSize: 15,
@@ -623,9 +658,9 @@ class _CategoryChoice extends StatelessWidget {
             ),
           ),
           if (category.isArchived)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(right: 10),
-              child: Text('Archived', style: AppTheme.caption),
+              child: Text(context.tr('Archived'), style: AppTheme.caption),
             ),
           Icon(
             selected

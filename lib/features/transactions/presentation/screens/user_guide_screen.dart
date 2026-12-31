@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -10,7 +11,7 @@ class UserGuideScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('How to use Kyat Flow')),
+    appBar: AppBar(title: Text(context.tr('How to use Kyat Flow'))),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -102,6 +103,36 @@ class UserGuideScreen extends StatelessWidget {
                       ],
                     ),
                     SizedBox(height: 28),
+                    SectionHeading('Financial planning'),
+                    SurfaceGroup(
+                      children: [
+                        _GuideTip(
+                          icon: Icons.event_note_outlined,
+                          title: 'Bills & savings',
+                          message:
+                              'Open Financial planning in Settings to confirm bills, set reminders and save toward goals. Copy last month’s limits with optional rollover, then check your forecast in Monthly comparison.',
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 28),
+                    SectionHeading('Wallets'),
+                    SurfaceGroup(
+                      children: [
+                        _GuideTip(
+                          icon: Icons.account_balance_wallet_outlined,
+                          title: 'Transfers and adjustments',
+                          message:
+                              'Open Wallets on Home to set opening balances, transfer money or reconcile a counted balance. Only transfer fees count as spending.',
+                        ),
+                        _GuideTip(
+                          icon: CupertinoIcons.search,
+                          title: 'Duplicate transaction',
+                          message:
+                              'Search all dates in History. Tap a result and choose Duplicate transaction to save a new copy dated today.',
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 28),
                     SectionHeading('Helpful reminders'),
                     SurfaceGroup(
                       children: [
@@ -156,7 +187,7 @@ class _GuideWelcome extends StatelessWidget {
       color: AppTheme.accentSoft,
       borderRadius: BorderRadius.circular(AppTheme.radius),
     ),
-    child: const Row(
+    child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(CupertinoIcons.hand_thumbsup, color: AppTheme.accent, size: 26),
@@ -165,10 +196,12 @@ class _GuideWelcome extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('A simple daily habit', style: AppTheme.section),
+              Text(context.tr('A simple daily habit'), style: AppTheme.section),
               SizedBox(height: 6),
               Text(
-                'Add income when you receive it and record each expense as it happens. Your monthly picture becomes clearer every day.',
+                context.tr(
+                  'Add income when you receive it and record each expense as it happens. Your monthly picture becomes clearer every day.',
+                ),
                 style: AppTheme.caption,
               ),
             ],
@@ -224,7 +257,7 @@ class _GuideStep extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      title,
+                      context.tr(title),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -234,7 +267,7 @@ class _GuideStep extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 7),
-              Text(message, style: AppTheme.caption),
+              Text(context.tr(message), style: AppTheme.caption),
             ],
           ),
         ),
@@ -266,14 +299,14 @@ class _GuideTip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title,
+                context.tr(title),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w500,
                 ),
               ),
               const SizedBox(height: 5),
-              Text(message, style: AppTheme.caption),
+              Text(context.tr(message), style: AppTheme.caption),
             ],
           ),
         ),

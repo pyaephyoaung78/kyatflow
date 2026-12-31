@@ -1,3 +1,4 @@
+import 'package:kyatflow/features/wallets/wallets_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          walletsProvider.overrideWith((ref) async => const []),
           transactionRepositoryProvider.overrideWithValue(
             TestTransactionRepository(),
           ),

@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -94,13 +95,13 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
               Expanded(
                 child: Center(
                   child: Tooltip(
-                    message: 'Add transaction',
+                    message: context.tr('Add transaction'),
                     child: CupertinoButton(
                       key: const ValueKey('add_transaction'),
                       padding: EdgeInsets.zero,
                       onPressed: _openTransactionEntry,
                       child: Semantics(
-                        label: 'Add transaction',
+                        label: context.tr('Add transaction'),
                         button: true,
                         child: Container(
                           width: 50,
@@ -166,7 +167,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
               ),
               const SizedBox(height: 5),
               Text(
-                label,
+                context.tr(label),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 10,
@@ -182,11 +183,19 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
   }
 
   Future<void> _openTransactionEntry() async {
-    final categories = ref.read(dashboardStateProvider).categories;
+    final overview = ref.read(dashboardStateProvider);
+    final recent = overview.recentTransactions
+        .where((e) => e.id > 0)
+        .map((e) => e.categoryId)
+        .toSet();
+    final categories = [
+      for (final id in recent) ...overview.categories.where((c) => c.id == id),
+      ...overview.categories.where((c) => !recent.contains(c.id)),
+    ];
     if (categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Categories are still loading. Try again.'),
+        SnackBar(
+          content: Text(context.tr('Categories are still loading. Try again.')),
         ),
       );
       return;

@@ -1,3 +1,8 @@
+import '../../../planning/planning_screen.dart';
+import '../../../wallets/wallets_screen.dart';
+import '../../../../core/language.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/transaction_providers.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -7,13 +12,13 @@ import 'backup_restore_screen.dart';
 import 'category_management_screen.dart';
 import 'user_guide_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
   @override
-  Widget build(BuildContext context) => FinancePage(
+  Widget build(BuildContext context, WidgetRef ref) => FinancePage(
     title: 'Settings',
     children: [
-      const SurfaceGroup(
+      SurfaceGroup(
         children: [
           Padding(
             padding: EdgeInsets.all(24),
@@ -26,10 +31,15 @@ class SettingsScreen extends StatelessWidget {
                   color: AppTheme.accent,
                 ),
                 SizedBox(height: 16),
-                Text('Local-first by design', style: AppTheme.section),
+                Text(
+                  context.tr('Local-first by design'),
+                  style: AppTheme.section,
+                ),
                 SizedBox(height: 8),
                 Text(
-                  'Kyat Flow stores your records locally. Device backups may include them.',
+                  context.tr(
+                    'Kyat Flow stores your records locally. Device backups may include them.',
+                  ),
                   style: AppTheme.caption,
                 ),
               ],
@@ -95,6 +105,77 @@ class SettingsScreen extends StatelessWidget {
       ),
       const SizedBox(height: 28),
       const SectionHeading('Preferences'),
+      SurfaceGroup(
+        children: [
+          _SettingsLinkRow(
+            icon: Icons.language,
+            title: 'Language',
+            value: context.burmese ? 'မြန်မာ' : 'English · မြန်မာ',
+            onTap: () async {
+              final code = await showModalBottomSheet<String>(
+                context: context,
+                showDragHandle: true,
+                builder: (context) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final entry in const {
+                        'en': 'English',
+                        'my': 'မြန်မာ',
+                      }.entries)
+                        ListTile(
+                          title: Text(
+                            entry.value,
+                            style: const TextStyle(
+                              fontFamilyFallback: ['Myanmar'],
+                            ),
+                          ),
+                          trailing:
+                              Localizations.localeOf(context).languageCode ==
+                                  entry.key
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => Navigator.pop(context, entry.key),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              if (code == null || !context.mounted) return;
+              try {
+                await saveLanguage(ref.read(databaseHelperProvider), code);
+                if (context.mounted) {
+                  ref.read(languageProvider.notifier).state = code;
+                }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(context.tr('Could not save changes')),
+                    ),
+                  );
+                }
+              }
+            },
+          ),
+          _SettingsLinkRow(
+            icon: Icons.event_note_outlined,
+            title: 'Financial planning',
+            value: 'Bills, savings and forecasts',
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const PlanningScreen()),
+            ),
+          ),
+          _SettingsLinkRow(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Wallets',
+            value: 'Opening balances, transfers and reconciliation',
+            onTap: () => openWallets(context),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+
       const SurfaceGroup(
         children: [
           _SettingsRow(
@@ -120,10 +201,12 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
-      const Padding(
+      Padding(
         padding: EdgeInsets.fromLTRB(4, 16, 4, 0),
         child: Text(
-          'CSV export remains available from Home for spreadsheet viewing.',
+          context.tr(
+            'CSV export remains available from Home for spreadsheet viewing.',
+          ),
           style: AppTheme.caption,
         ),
       ),
@@ -152,14 +235,14 @@ class _SettingsRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title,
+                context.tr(title),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w500,
                 ),
               ),
               const SizedBox(height: 4),
-              Text(value, style: AppTheme.caption),
+              Text(context.tr(value), style: AppTheme.caption),
             ],
           ),
         ),
@@ -196,7 +279,7 @@ class _SettingsLinkRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  context.tr(title),
                   style: const TextStyle(
                     color: AppTheme.ink,
                     fontSize: 15,
@@ -204,7 +287,7 @@ class _SettingsLinkRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(value, style: AppTheme.caption),
+                Text(context.tr(value), style: AppTheme.caption),
               ],
             ),
           ),

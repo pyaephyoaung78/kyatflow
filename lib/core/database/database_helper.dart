@@ -8,6 +8,9 @@ import 'package:uuid/uuid.dart';
 import '../utils/money.dart';
 import '../utils/recurrence_schedule.dart';
 
+part 'wallets.dart';
+part 'planning_schema.dart';
+
 /// Owns KyatFlow's local SQLite connection and persistence operations.
 ///
 /// Types are `income` or `expense`. Icons are stable string keys, colors are
@@ -18,7 +21,7 @@ class DatabaseHelper {
 
   static final DatabaseHelper instance = DatabaseHelper._();
   static const databaseName = 'kyatflow.db';
-  static const databaseVersion = 6;
+  static const databaseVersion = 8;
   final DateTime Function() clock;
 
   // Recurrence and time changes bypass normal repository write methods.
@@ -94,6 +97,7 @@ class DatabaseHelper {
       ON categories (is_archived, type, name, id)
     ''');
     _createMoneyTables(batch);
+    _createPlanningSchema(batch);
     await batch.commit(noResult: true);
     await _seedDefaultCategories(db);
   }
@@ -172,7 +176,12 @@ class DatabaseHelper {
         );
       }
     }
-    if (oldVersion < 6) await _migrateMoneyTables(db, oldVersion);
+    if (oldVersion < 7) await _migrateMoneyTables(db, oldVersion);
+    if (oldVersion < 8) {
+      final batch = db.batch();
+      _createPlanningSchema(batch);
+      await batch.commit(noResult: true);
+    }
   }
 
   // sqflite wraps the complete migration in a transaction. Build the replacement
@@ -213,7 +222,7 @@ class DatabaseHelper {
         if (rows.isEmpty) break;
         final batch = db.batch();
         for (final row in rows) {
-          batch.insert(table, _toStorage(row));
+          batch.insert(table, oldVersion < 6 ? _toStorage(row) : row);
         }
         await batch.commit(noResult: true);
         lastId = rows.last['id'] as int;
@@ -259,6 +268,7 @@ class DatabaseHelper {
       CREATE TABLE transactions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         uuid TEXT NOT NULL UNIQUE,
+        wallet_id TEXT NOT NULL DEFAULT 'cash' REFERENCES wallets(id),
         amount_minor INTEGER NOT NULL CHECK (typeof(amount_minor) = 'integer' AND amount_minor > 0),
         type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
         category_id INTEGER NOT NULL,
@@ -303,6 +313,7 @@ class DatabaseHelper {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL CHECK (length(trim(name)) > 0),
         uuid TEXT NOT NULL UNIQUE,
+        wallet_id TEXT NOT NULL DEFAULT 'cash' REFERENCES wallets(id),
         amount_minor INTEGER NOT NULL CHECK (typeof(amount_minor) = 'integer' AND amount_minor > 0),
         category_id INTEGER NOT NULL,
         type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
@@ -330,6 +341,7 @@ class DatabaseHelper {
       CREATE INDEX idx_recurring_rules_active_next_due
       ON recurring_rules (is_active, next_due, id)
     ''');
+    _createWalletSchema(batch);
   }
 
   Future<void> _seedDefaultCategories(DatabaseExecutor db) async {
@@ -426,6 +438,7 @@ class DatabaseHelper {
     required int categoryId,
     required DateTime timestamp,
     String? note,
+    String? walletId,
   }) async {
     final values = _transactionValues(
       amount,
@@ -434,6 +447,7 @@ class DatabaseHelper {
       timestamp,
       note,
     );
+    if (walletId != null) values['wallet_id'] = walletId;
     return (await database).insert('transactions', _toStorage(values));
   }
 
@@ -523,7 +537,7 @@ class DatabaseHelper {
           WHEN type = 'expense' THEN -amount_minor
           ELSE 0
         END), 0) / 100.0 AS current_balance
-      FROM transactions
+      FROM financial_entries
       WHERE timestamp >= ? AND timestamp < ? AND timestamp <= ?
       ''',
       [
@@ -536,16 +550,14 @@ class DatabaseHelper {
   }
 
   Future<DateTime?> nextFinancialEvent(DateTime now) async {
-    final rows = await (await database).rawQuery(
-      '''
+    final rows = await (await database).rawQuery('''
       SELECT MIN(due) AS due FROM (
         SELECT MIN(timestamp) AS due FROM transactions WHERE timestamp > ?
+        UNION ALL SELECT MIN(timestamp) FROM wallet_events WHERE timestamp > ?
         UNION ALL
         SELECT MIN(next_due) AS due FROM recurring_rules WHERE is_active = 1 AND next_due > ?
       )
-    ''',
-      [now.millisecondsSinceEpoch, now.millisecondsSinceEpoch],
-    );
+    ''', List.filled(3, now.millisecondsSinceEpoch));
     final due = rows.single['due'] as int?;
     return due == null
         ? null
@@ -560,14 +572,17 @@ class DatabaseHelper {
     if (!start.isBefore(end)) {
       throw ArgumentError('start must be earlier than end');
     }
+    final now = clock().millisecondsSinceEpoch;
     final rows = await (await database).rawQuery(
       '''
       SELECT
-        COALESCE(SUM(CASE
+        ((SELECT SUM(opening_minor) FROM wallets)
+        + (SELECT COALESCE(SUM(amount_minor),0) FROM wallet_events WHERE destination_id IS NULL AND timestamp<=?)
+        + COALESCE(SUM(CASE
           WHEN type = 'income' THEN amount_minor
           WHEN type = 'expense' THEN -amount_minor
           ELSE 0
-        END), 0) / 100.0 AS current_balance,
+        END), 0)) / 100.0 AS current_balance,
         COALESCE(SUM(CASE
           WHEN type = 'income' AND timestamp >= ? AND timestamp < ?
             THEN amount_minor ELSE 0
@@ -576,14 +591,15 @@ class DatabaseHelper {
           WHEN type = 'expense' AND timestamp >= ? AND timestamp < ?
             THEN amount_minor ELSE 0
         END), 0) / 100.0 AS total_expense
-      FROM transactions WHERE timestamp <= ?
+      FROM financial_entries WHERE timestamp <= ?
       ''',
       [
+        now,
         start.millisecondsSinceEpoch,
         end.millisecondsSinceEpoch,
         start.millisecondsSinceEpoch,
         end.millisecondsSinceEpoch,
-        clock().millisecondsSinceEpoch,
+        now,
       ],
     );
     return rows.single;
@@ -596,6 +612,9 @@ class DatabaseHelper {
     DateTime? start,
     DateTime? end,
     int? limit,
+    String? search,
+    List<String> categoryMatches = const [],
+    bool matchCash = false,
   }) async {
     if (type != null) _validateType(type);
     if (limit != null && limit <= 0) {
@@ -622,10 +641,30 @@ class DatabaseHelper {
       clauses.add('t.timestamp < ?');
       arguments.add(end.millisecondsSinceEpoch);
     }
+    if (search != null && search.trim().isNotEmpty) {
+      final term = search.trim().toLowerCase();
+      final matches = List.filled(categoryMatches.length, '?').join(',');
+      clauses.add(
+        '''(instr(lower(t.note),?) OR instr(lower(c.name),?) OR instr(lower(w.name),?)
+        OR instr(printf('%d.%02d',t.amount_minor/100,t.amount_minor%100),?)
+        ${matchCash ? "OR (w.id='cash' AND w.name='Cash')" : ''}
+        ${matches.isEmpty ? '' : 'OR c.name IN ($matches)'})''',
+      );
+      arguments.addAll([
+        term,
+        term,
+        term,
+        RegExp(r'^[0-9,]+(?:\.[0-9]+)?$').hasMatch(term) &&
+                term.contains(RegExp('[0-9]'))
+            ? term.replaceAll(',', '')
+            : term,
+        ...categoryMatches,
+      ]);
+    }
     if (limit != null) arguments.add(limit);
     return (await database).rawQuery('''
       SELECT
-        t.id,
+        t.id,t.wallet_id,w.name AS wallet_name,
         t.amount_minor / 100.0 AS amount,
         t.type,
         t.category_id,
@@ -634,7 +673,7 @@ class DatabaseHelper {
         c.name AS category_name,
         c.icon AS category_icon,
         c.color AS category_color
-      FROM transactions AS t
+      FROM financial_entries AS t INNER JOIN wallets AS w ON w.id=t.wallet_id
       INNER JOIN categories AS c ON c.id = t.category_id
       ${clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}'}
       ORDER BY t.timestamp DESC, t.id DESC
@@ -659,7 +698,7 @@ class DatabaseHelper {
         c.color AS category_color,
         SUM(t.amount_minor) / 100.0 AS total_amount,
         COUNT(t.id) AS transaction_count
-      FROM transactions AS t
+      FROM financial_entries AS t
       INNER JOIN categories AS c ON c.id = t.category_id
       WHERE t.type = 'expense' AND t.timestamp >= ? AND t.timestamp < ? AND t.timestamp <= ?
       GROUP BY c.id, c.name, c.icon, c.color
@@ -710,12 +749,18 @@ class DatabaseHelper {
     );
     return (await database).transaction((txn) async {
       await _requireExpenseCategory(txn, categoryId);
-      return txn.update(
-        'budgets',
-        _toStorage(values),
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+      final stored = _toStorage(values);
+      final rows = await txn.query('budgets', where: 'id=?', whereArgs: [id]);
+      if (rows.isEmpty) return 0;
+      final previous = rows.single;
+      if (previous['category_id'] != categoryId ||
+          previous['month'] != month ||
+          previous['year'] != year ||
+          (stored['amount_limit_minor'] as int) <=
+              (previous['carried_minor'] as int)) {
+        stored['carried_minor'] = 0;
+      }
+      return txn.update('budgets', stored, where: 'id = ?', whereArgs: [id]);
     });
   }
 
@@ -738,6 +783,7 @@ class DatabaseHelper {
           b.id,
           b.category_id,
           b.amount_limit_minor,
+          b.carried_minor,
           b.month,
           b.year,
           b.alert_percentage,
@@ -748,7 +794,7 @@ class DatabaseHelper {
         FROM budgets AS b
         INNER JOIN categories AS c
           ON c.id = b.category_id AND c.type = 'expense'
-        LEFT JOIN transactions AS t
+        LEFT JOIN financial_entries AS t
           ON t.category_id = b.category_id
           AND t.type = 'expense'
           AND t.timestamp >= ?
@@ -758,6 +804,7 @@ class DatabaseHelper {
           b.id,
           b.category_id,
           b.amount_limit_minor,
+          b.carried_minor,
           b.month,
           b.year,
           b.alert_percentage,
@@ -799,8 +846,16 @@ class DatabaseHelper {
     DateTime? nextDue,
     DateTime? lastExecuted,
     bool isActive = true,
+    bool manual = false,
+    bool onceOnly = false,
+    int? reminderDays,
+    Transaction? executor,
     String? note,
+    String? walletId,
   }) async {
+    if (type != 'expense' && (manual || onceOnly || reminderDays != null)) {
+      throw ArgumentError('Bills must be expenses');
+    }
     final effectiveFirstDue = firstDue ?? lastExecuted ?? clock();
     final effectiveNextDue =
         nextDue ??
@@ -823,7 +878,16 @@ class DatabaseHelper {
       isActive,
       note,
     );
-    return (await database).insert('recurring_rules', _toStorage(values));
+    if (walletId != null) values['wallet_id'] = walletId;
+    values.addAll({
+      'manual': manual ? 1 : 0,
+      'once_only': onceOnly ? 1 : 0,
+      'reminder_days': reminderDays,
+    });
+    return (executor ?? await database).insert(
+      'recurring_rules',
+      _toStorage(values),
+    );
   }
 
   Future<int> updateRecurringRule({
@@ -839,6 +903,7 @@ class DatabaseHelper {
     bool isActive = true,
     bool catchUp = false,
     String? note,
+    String? walletId,
   }) async {
     final effectiveFirstDue = firstDue ?? lastExecuted ?? clock();
     final effectiveNextDue =
@@ -862,6 +927,7 @@ class DatabaseHelper {
       isActive,
       note,
     );
+    if (walletId != null) values['wallet_id'] = walletId;
     return _changeRule(id, _toStorage(values, creating: false), catchUp);
   }
 
@@ -876,12 +942,13 @@ class DatabaseHelper {
   Future<List<Map<String, Object?>>> getRecurringRuleDetails() async {
     final rows = await (await database).rawQuery('''
       SELECT
-        r.*,
+        r.*, w.name AS wallet_name,
         c.name AS category_name,
         c.icon AS category_icon,
         c.color AS category_color
-      FROM recurring_rules AS r
+      FROM recurring_rules AS r JOIN wallets w ON w.id=r.wallet_id
       INNER JOIN categories AS c ON c.id = r.category_id
+      WHERE r.once_only=0
       ORDER BY r.is_active DESC, r.next_due ASC, r.id ASC
     ''');
     return rows.map(_fromStorage).toList();
@@ -906,6 +973,18 @@ class DatabaseHelper {
       );
       if (rows.isEmpty) return 0;
       final previous = rows.single;
+      if (changes['type'] == 'income') {
+        changes.addAll({
+          'manual': 0,
+          'reminder_days': null,
+          'next_amount_minor': null,
+        });
+      }
+      if (changes.containsKey('first_due') &&
+          (previous['first_due'] != changes['first_due'] ||
+              previous['frequency'] != changes['frequency'])) {
+        changes['next_amount_minor'] = null;
+      }
       final rule = {...previous, ...changes};
       if (previous['is_active'] == 0 && rule['is_active'] == 1 && !catchUp) {
         final now = clock();
@@ -952,6 +1031,11 @@ class DatabaseHelper {
         orderBy: 'id ASC',
       );
       return DatabaseBackupSnapshot(
+        plans: {
+          for (final table in planningTables) table: await txn.query(table),
+        },
+        wallets: await txn.query('wallets'),
+        walletEvents: await txn.query('wallet_events'),
         categories: categories,
         transactions: transactions.map(_fromStorage).toList(),
         budgets: budgets.map(_fromStorage).toList(),
@@ -982,10 +1066,18 @@ class DatabaseHelper {
     Transaction txn,
     DatabaseBackupSnapshot snapshot,
   ) async {
+    for (final table in planningTables.reversed) {
+      await txn.delete(table);
+    }
     await txn.delete('transactions');
     await txn.delete('budgets');
     await txn.delete('recurring_rules');
+    await txn.delete('wallet_events');
+    await txn.delete('wallets');
     await txn.delete('categories');
+    for (final row in snapshot.wallets) {
+      await txn.insert('wallets', row);
+    }
     await txn.rawDelete(
       "DELETE FROM sqlite_sequence WHERE name IN "
       "('categories', 'transactions', 'budgets', 'recurring_rules')",
@@ -993,6 +1085,9 @@ class DatabaseHelper {
 
     for (final row in snapshot.categories) {
       await txn.insert('categories', row);
+    }
+    for (final row in snapshot.walletEvents) {
+      await txn.insert('wallet_events', row);
     }
     for (final row in snapshot.transactions) {
       await txn.insert('transactions', _toStorage(row));
@@ -1006,6 +1101,9 @@ class DatabaseHelper {
 
     return DatabaseRestoreResult(
       mode: DatabaseRestoreMode.replace,
+      plansAdded: await _restorePlans(txn, snapshot),
+      walletsAdded: snapshot.wallets.length,
+      eventsAdded: snapshot.walletEvents.length,
       categoriesAdded: snapshot.categories.length,
       transactionsAdded: snapshot.transactions.length,
       budgetsAdded: snapshot.budgets.length,
@@ -1050,12 +1148,51 @@ class DatabaseHelper {
       categoriesAdded++;
     }
 
+    var walletsAdded = 0, eventsAdded = 0;
+    final local = await txn.query('wallets');
+    final pristine =
+        (snapshot.wallets.length != 1 ||
+            !mapEquals(snapshot.wallets.single, cashWallet)) &&
+        local.length == 1 &&
+        mapEquals(local.single, cashWallet) &&
+        Sqflite.firstIntValue(
+              await txn.rawQuery(
+                'SELECT (SELECT COUNT(*) FROM transactions)+(SELECT COUNT(*) FROM recurring_rules)+(SELECT COUNT(*) FROM wallet_events)+(SELECT COUNT(*) FROM goals)',
+              ),
+            ) ==
+            0;
+    final walletIds = local.map((w) => w['id']).toSet();
+    if (pristine) await txn.delete('wallets');
+    for (final row in snapshot.wallets) {
+      if (!pristine && walletIds.contains(row['id'])) {
+        skipped++;
+        continue;
+      }
+      await txn.insert('wallets', {...row, if (!pristine) 'is_default': 0});
+      walletsAdded++;
+    }
+    final eventIds = (await txn.query(
+      'wallet_events',
+      columns: ['uuid'],
+    )).map((r) => r['uuid']).toSet();
+    for (final row in snapshot.walletEvents) {
+      if (!eventIds.add(row['uuid'])) {
+        skipped++;
+        continue;
+      }
+      final values = Map.of(row)
+        ..remove('id')
+        ..['fee_category_id'] = categoryIds[row['fee_category_id']];
+      await txn.insert('wallet_events', values);
+      eventsAdded++;
+    }
     transactionsAdded = await _mergeIdentifiedRows(
       txn,
       'transactions',
       snapshot.transactions,
       categoryIds,
       (row) => (
+        row['wallet_id'],
         row['amount_minor'],
         row['type'],
         row['category_id'],
@@ -1094,6 +1231,7 @@ class DatabaseHelper {
       snapshot.recurringRules,
       categoryIds,
       (row) => (
+        row['wallet_id'],
         (row['name'] as String).trim().toLowerCase(),
         row['amount_minor'],
         row['category_id'],
@@ -1104,9 +1242,19 @@ class DatabaseHelper {
       ),
     );
     skipped += snapshot.recurringRules.length - recurringRulesAdded;
+    await _advanceImportedPayments(txn, snapshot);
 
+    final plansAdded = await _restorePlans(
+      txn,
+      snapshot,
+      categoryIds: categoryIds,
+    );
+    skipped += snapshot.planCount - plansAdded;
     return DatabaseRestoreResult(
       mode: DatabaseRestoreMode.merge,
+      plansAdded: plansAdded,
+      walletsAdded: walletsAdded,
+      eventsAdded: eventsAdded,
       categoriesAdded: categoriesAdded,
       transactionsAdded: transactionsAdded,
       budgetsAdded: budgetsAdded,
@@ -1163,6 +1311,7 @@ class DatabaseHelper {
     required int categoryId,
     required DateTime timestamp,
     String? note,
+    String? walletId,
   }) async {
     final values = _transactionValues(
       amount,
@@ -1171,6 +1320,7 @@ class DatabaseHelper {
       timestamp,
       note,
     );
+    if (walletId != null) values['wallet_id'] = walletId;
     return (await database).update(
       'transactions',
       _toStorage(values, creating: false),
@@ -1367,6 +1517,9 @@ class DatabaseHelper {
 
 class DatabaseBackupSnapshot {
   DatabaseBackupSnapshot({
+    this.plans = const {},
+    this.wallets = const [cashWallet],
+    this.walletEvents = const [],
     required List<Map<String, Object?>> categories,
     required List<Map<String, Object?>> transactions,
     required List<Map<String, Object?>> budgets,
@@ -1376,6 +1529,9 @@ class DatabaseBackupSnapshot {
        budgets = List.unmodifiable(budgets),
        recurringRules = List.unmodifiable(recurringRules);
 
+  final Map<String, List<Map<String, Object?>>> plans;
+  int get planCount => plans.values.fold(0, (n, rows) => n + rows.length);
+  final List<Map<String, Object?>> wallets, walletEvents;
   final List<Map<String, Object?>> categories;
   final List<Map<String, Object?>> transactions;
   final List<Map<String, Object?>> budgets;
@@ -1387,6 +1543,9 @@ enum DatabaseRestoreMode { replace, merge }
 class DatabaseRestoreResult {
   const DatabaseRestoreResult({
     required this.mode,
+    this.plansAdded = 0,
+    this.walletsAdded = 0,
+    this.eventsAdded = 0,
     required this.categoriesAdded,
     required this.transactionsAdded,
     required this.budgetsAdded,
@@ -1395,6 +1554,7 @@ class DatabaseRestoreResult {
   });
 
   final DatabaseRestoreMode mode;
+  final int plansAdded, walletsAdded, eventsAdded;
   final int categoriesAdded;
   final int transactionsAdded;
   final int budgetsAdded;
@@ -1402,7 +1562,13 @@ class DatabaseRestoreResult {
   final int skippedRecords;
 
   int get recordsAdded =>
-      categoriesAdded + transactionsAdded + budgetsAdded + recurringRulesAdded;
+      plansAdded +
+      walletsAdded +
+      eventsAdded +
+      categoriesAdded +
+      transactionsAdded +
+      budgetsAdded +
+      recurringRulesAdded;
 }
 
 const _defaultCategories = <Map<String, Object?>>[

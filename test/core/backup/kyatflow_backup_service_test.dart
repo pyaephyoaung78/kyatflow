@@ -85,7 +85,7 @@ void main() {
       ).restore(backup, mode: DatabaseRestoreMode.replace);
       final restored = await destination.getBackupSnapshot();
 
-      expect(result.recordsAdded, 14);
+      expect(result.recordsAdded, 15);
       expect(restored.categories, sourceSnapshot.categories);
       expect(restored.transactions, sourceSnapshot.transactions);
       expect(restored.budgets, sourceSnapshot.budgets);
@@ -121,7 +121,7 @@ void main() {
     final transactions = await destination.getTransactions();
 
     expect(first.recordsAdded, 4);
-    expect(first.skippedRecords, 10);
+    expect(first.skippedRecords, 11);
     expect(coffee['id'], isNot(collidingId));
     expect(transactions.single['category_id'], coffee['id']);
 
@@ -130,7 +130,7 @@ void main() {
       mode: DatabaseRestoreMode.merge,
     );
     expect(second.recordsAdded, 0);
-    expect(second.skippedRecords, 14);
+    expect(second.skippedRecords, 15);
   });
 
   test('rejects a backup with a missing category relationship', () {
@@ -140,6 +140,8 @@ void main() {
       'database_schema_version': DatabaseHelper.databaseVersion,
       'generated_at': '2026-10-14T09:00:00.000',
       'data': {
+        'wallets': [cashWallet],
+        'wallet_events': [],
         'categories': [
           {
             'id': 1,

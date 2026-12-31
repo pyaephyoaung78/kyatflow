@@ -1,3 +1,6 @@
+import '../../../planning/planning_screen.dart';
+import '../../../wallets/wallets_screen.dart';
+import '../../../../core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,13 +30,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       title: 'Kyat Flow',
       subtitle: formatMonth(state.activeMonth),
       onRefresh: () => ref.read(dashboardStateProvider.notifier).refresh(),
-      trailing: IconButton(
-        key: const ValueKey('export_csv'),
-        tooltip: 'Export CSV backup',
-        onPressed: _isExporting ? null : _exportBackup,
-        icon: _isExporting
-            ? const CupertinoActivityIndicator()
-            : const Icon(CupertinoIcons.square_arrow_up, size: 23),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: context.tr('Wallets'),
+            onPressed: () => openWallets(context),
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+          ),
+          IconButton(
+            key: const ValueKey('export_csv'),
+            tooltip: context.tr('Export CSV backup'),
+            onPressed: _isExporting ? null : _exportBackup,
+            icon: _isExporting
+                ? const CupertinoActivityIndicator()
+                : const Icon(CupertinoIcons.square_arrow_up, size: 23),
+          ),
+        ],
       ),
       children: [
         if (state.status == DashboardLoadStatus.loading &&
@@ -49,7 +62,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           )
         else ...[
           _Overview(state: state),
-          const SizedBox(height: 28),
+          const Align(alignment: Alignment.centerRight, child: PlanningLink()),
+          const SizedBox(height: 8),
           const SectionHeading('Recent transactions'),
           SurfaceGroup(
             separatorInset: 68,
@@ -102,19 +116,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Backup created: ${result.file.path.split('/').last}'),
+          content: Text(
+            '${context.tr('Backup created')}: ${result.file.path.split('/').last}',
+          ),
         ),
       );
     } on BackupShareException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Backup saved locally: ${error.file.path}')),
+        SnackBar(
+          content: Text(
+            context.burmese
+                ? 'စက်ထဲတွင် သိမ်းပြီးပါပြီ · ${error.file.path}'
+                : 'Backup saved locally: ${error.file.path}',
+          ),
+        ),
       );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not export the backup. Please try again.'),
+        SnackBar(
+          content: Text(
+            context.tr('Could not export the backup. Please try again.'),
+          ),
         ),
       );
     } finally {
@@ -135,7 +159,7 @@ class _Overview extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Total balance', style: AppTheme.caption),
+            Text(context.tr('Total balance'), style: AppTheme.caption),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -143,7 +167,7 @@ class _Overview extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  formatMoney(state.summary.currentBalance),
+                  context.tr(formatMoney(state.summary.currentBalance)),
                   key: const ValueKey('total_balance'),
                   style: const TextStyle(
                     fontSize: 40,
@@ -217,7 +241,7 @@ class _Metric extends StatelessWidget {
             color: income ? AppTheme.accent : AppTheme.expense,
           ),
           const SizedBox(width: 5),
-          Expanded(child: Text(label, style: AppTheme.caption)),
+          Expanded(child: Text(context.tr(label), style: AppTheme.caption)),
         ],
       ),
       const SizedBox(height: 8),
@@ -225,7 +249,7 @@ class _Metric extends StatelessWidget {
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
         child: Text(
-          formatMoney(amount),
+          context.tr(formatMoney(amount)),
           style: const TextStyle(
             fontSize: 19,
             fontWeight: FontWeight.w600,

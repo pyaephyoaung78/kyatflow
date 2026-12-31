@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,15 +29,18 @@ class MonthlyBudgetProgressSection extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
           child: Row(
             children: [
-              const Expanded(
-                child: Text('Monthly budgets', style: AppTheme.section),
+              Expanded(
+                child: Text(
+                  context.tr('Monthly budgets'),
+                  style: AppTheme.section,
+                ),
               ),
               CupertinoButton(
                 key: const ValueKey('manage_monthly_budgets'),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 onPressed: onManage,
-                child: const Text(
-                  'Manage',
+                child: Text(
+                  context.tr('Manage'),
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -64,7 +68,7 @@ class MonthlyBudgetProgressSection extends ConsumerWidget {
                 SurfaceGroup(
                   children: items.isEmpty
                       ? [
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.all(20),
                             child: Row(
                               children: [
@@ -76,7 +80,9 @@ class MonthlyBudgetProgressSection extends ConsumerWidget {
                                 SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
-                                    'No category budgets set for this month.',
+                                    context.tr(
+                                      'No category budgets set for this month.',
+                                    ),
                                     style: AppTheme.caption,
                                   ),
                                 ),
@@ -130,10 +136,13 @@ class BudgetPlanSummaryWidget extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Total planned budget', style: AppTheme.caption),
+                Text(
+                  context.tr('Total planned budget'),
+                  style: AppTheme.caption,
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  formatMoney(totalPlanned),
+                  context.tr(formatMoney(totalPlanned)),
                   key: const ValueKey('total_planned_budget'),
                   style: const TextStyle(
                     fontSize: 28,
@@ -191,7 +200,7 @@ class _PlanMetric extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: AppTheme.caption),
+      Text(context.tr(label), style: AppTheme.caption),
       const SizedBox(height: 6),
       if (amount == null)
         const CupertinoActivityIndicator(radius: 8)
@@ -200,7 +209,7 @@ class _PlanMetric extends StatelessWidget {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
-            formatMoney(amount!),
+            context.tr(formatMoney(amount!)),
             key: valueKey,
             style: TextStyle(
               color: color,
@@ -245,7 +254,7 @@ class BudgetProgressWidget extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  progress.categoryName,
+                  context.categoryLabel(progress.categoryName),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -275,7 +284,9 @@ class BudgetProgressWidget extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${formatMoney(progress.actualSpent)} of ${formatMoney(progress.amountLimit)}',
+            context.tr(
+              '${formatMoney(progress.actualSpent)} of ${formatMoney(progress.amountLimit)}',
+            ),
             style: AppTheme.caption,
           ),
           const SizedBox(height: 14),
@@ -293,7 +304,10 @@ class BudgetProgressWidget extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Text(status, style: TextStyle(color: color, fontSize: 12)),
+          Text(
+            context.tr(status),
+            style: TextStyle(color: color, fontSize: 12),
+          ),
         ],
       ),
     );

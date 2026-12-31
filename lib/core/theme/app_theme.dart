@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 abstract final class AppTheme {
+  static const localizedText = TextStyle(fontFamilyFallback: ['Myanmar']);
   static const background = Color(0xFFF5F5F7);
   static const surface = Colors.white;
   static const ink = Color(0xFF1C1C1E);
@@ -35,7 +36,11 @@ abstract final class AppTheme {
       : Duration(milliseconds: milliseconds);
 
   static ThemeData get light {
-    final base = ThemeData(useMaterial3: true, brightness: Brightness.light);
+    final base = ThemeData(
+      fontFamilyFallback: const ["Myanmar"],
+      useMaterial3: true,
+      brightness: Brightness.light,
+    );
     return base.copyWith(
       scaffoldBackgroundColor: background,
       colorScheme: ColorScheme.fromSeed(seedColor: accent).copyWith(
@@ -50,7 +55,18 @@ abstract final class AppTheme {
       cupertinoOverrideTheme: const CupertinoThemeData(
         primaryColor: accent,
         brightness: Brightness.light,
-        textTheme: CupertinoTextThemeData(primaryColor: accent),
+        textTheme: CupertinoTextThemeData(
+          primaryColor: accent,
+          actionTextStyle: TextStyle(
+            inherit: false,
+            fontFamily: 'CupertinoSystemText',
+            fontFamilyFallback: ['Myanmar'],
+            fontSize: 17,
+            letterSpacing: -0.41,
+            color: accent,
+            decoration: TextDecoration.none,
+          ),
+        ),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: background,

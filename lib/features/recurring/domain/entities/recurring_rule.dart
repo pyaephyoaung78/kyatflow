@@ -28,6 +28,8 @@ class RecurringRule {
   const RecurringRule({
     required this.id,
     required this.name,
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.categoryId,
     required this.type,
@@ -35,6 +37,7 @@ class RecurringRule {
     required this.firstDue,
     required this.nextDue,
     required this.isActive,
+    this.manual = false,
     this.lastExecuted,
     this.note,
     this.categoryName,
@@ -44,6 +47,8 @@ class RecurringRule {
 
   final int id;
   final String name;
+  final String walletId;
+  final String? walletName;
   final double amount;
   final int categoryId;
   final TransactionType type;
@@ -51,7 +56,7 @@ class RecurringRule {
   final DateTime firstDue;
   final DateTime nextDue;
   final DateTime? lastExecuted;
-  final bool isActive;
+  final bool isActive, manual;
   final String? note;
   final String? categoryName;
   final String? categoryIcon;
@@ -61,6 +66,8 @@ class RecurringRule {
 class RecurringRuleDraft {
   const RecurringRuleDraft({
     required this.name,
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.categoryId,
     required this.type,
@@ -71,6 +78,8 @@ class RecurringRuleDraft {
   });
 
   final String name;
+  final String walletId;
+  final String? walletName;
   final double amount;
   final int categoryId;
   final TransactionType type;

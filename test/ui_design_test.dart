@@ -1,3 +1,4 @@
+import 'package:kyatflow/features/wallets/wallets_screen.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -58,6 +59,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          walletsProvider.overrideWith((ref) async => const []),
           transactionRepositoryProvider.overrideWithValue(
             _DesignRepository(empty: empty),
           ),

@@ -3,6 +3,8 @@ import '../../domain/entities/transaction_entry.dart';
 class TransactionModel {
   const TransactionModel({
     required this.id,
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.type,
     required this.categoryId,
@@ -16,6 +18,8 @@ class TransactionModel {
   factory TransactionModel.fromMap(Map<String, Object?> map) {
     return TransactionModel(
       id: map['id'] as int,
+      walletId: map['wallet_id'] as String? ?? 'cash',
+      walletName: map['wallet_name'] as String?,
       amount: (map['amount'] as num).toDouble(),
       type: map['type'] as String,
       categoryId: map['category_id'] as int,
@@ -28,6 +32,8 @@ class TransactionModel {
   }
 
   final int id;
+  final String walletId;
+  final String? walletName;
   final double amount;
   final String type;
   final int categoryId;
@@ -40,6 +46,8 @@ class TransactionModel {
   TransactionEntry toEntity() {
     return TransactionEntry(
       id: id,
+      walletId: walletId,
+      walletName: walletName,
       amount: amount,
       type: TransactionType.fromDatabase(type),
       categoryId: categoryId,

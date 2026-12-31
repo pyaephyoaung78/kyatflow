@@ -40,6 +40,7 @@ class SqliteRecurringRuleRepository implements RecurringRuleRepository {
       firstDue: rule.firstDue,
       nextDue: rule.firstDue,
       isActive: rule.isActive,
+      walletId: rule.walletId,
       note: rule.note,
     );
     _publish();
@@ -60,6 +61,7 @@ class SqliteRecurringRuleRepository implements RecurringRuleRepository {
       nextDue: rule.nextDue,
       lastExecuted: rule.lastExecuted,
       isActive: rule.isActive,
+      walletId: rule.walletId,
       note: rule.note,
     );
     if (affected == 0) throw RecurringRuleNotFoundException(rule.id);

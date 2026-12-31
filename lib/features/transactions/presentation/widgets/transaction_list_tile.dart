@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/transaction_entry.dart';
@@ -27,7 +28,7 @@ class TransactionListTile extends StatelessWidget {
         ? 'Scheduled · $dateAndTime'
         : dateAndTime;
     final amount = Text(
-      '${income ? '+' : '−'}${formatMoney(transaction.amount)}',
+      context.tr('${income ? '+' : '−'}${formatMoney(transaction.amount)}'),
       style: TextStyle(
         color: income ? AppTheme.accent : AppTheme.ink,
         fontWeight: FontWeight.w600,
@@ -64,7 +65,9 @@ class TransactionListTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      transaction.categoryName ?? 'Category',
+                      transaction.categoryName == null
+                          ? context.tr('Category')
+                          : context.categoryLabel(transaction.categoryName!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -72,10 +75,20 @@ class TransactionListTile extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    if (transaction.walletName != null)
+                      Text(
+                        transaction.walletId == 'cash' &&
+                                transaction.walletName == 'Cash'
+                            ? context.tr(transaction.walletName!)
+                            : transaction.walletName!,
+                        style: AppTheme.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     if (hasNote || stacked) ...[
                       const SizedBox(height: 3),
                       Text(
-                        hasNote ? note : metadata,
+                        hasNote ? note : context.tr(metadata),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.caption,
@@ -83,7 +96,7 @@ class TransactionListTile extends StatelessWidget {
                     ],
                     if (stacked && hasNote) ...[
                       const SizedBox(height: 3),
-                      Text(metadata, style: AppTheme.caption),
+                      Text(context.tr(metadata), style: AppTheme.caption),
                     ],
                     if (stacked) ...[const SizedBox(height: 6), amount],
                   ],
@@ -97,7 +110,7 @@ class TransactionListTile extends StatelessWidget {
                     children: [
                       FittedBox(fit: BoxFit.scaleDown, child: amount),
                       const SizedBox(height: 4),
-                      Text(metadata, style: AppTheme.caption),
+                      Text(context.tr(metadata), style: AppTheme.caption),
                     ],
                   ),
                 ),

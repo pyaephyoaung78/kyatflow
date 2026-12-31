@@ -1,3 +1,4 @@
+import '../../../wallets/wallets_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,8 +13,13 @@ import 'transaction_entry_screen.dart';
 Future<void> editTransaction(
   BuildContext context,
   WidgetRef ref,
-  TransactionEntry transaction,
-) async {
+  TransactionEntry transaction, {
+  bool duplicate = false,
+}) async {
+  if (transaction.id < 0) {
+    await openWallets(context, eventId: -transaction.id);
+    return;
+  }
   final categories = await ref
       .read(transactionRepositoryProvider)
       .getCategories(includeArchived: true);
@@ -22,7 +28,8 @@ Future<void> editTransaction(
   final options = categories
       .where(
         (category) =>
-            !category.isArchived || category.id == transaction.categoryId,
+            !category.isArchived ||
+            (!duplicate && category.id == transaction.categoryId),
       )
       .map(
         (category) => TransactionCategoryOption(
@@ -41,6 +48,7 @@ Future<void> editTransaction(
       builder: (_) => RiverpodTransactionEntryScreen(
         categories: options,
         initialTransaction: transaction,
+        duplicate: duplicate,
       ),
     ),
   );

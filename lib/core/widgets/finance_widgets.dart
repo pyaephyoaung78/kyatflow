@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -38,7 +39,7 @@ class FinancePage extends StatelessWidget {
                     Expanded(
                       child: Semantics(
                         header: true,
-                        child: Text(title, style: AppTheme.title),
+                        child: Text(context.tr(title), style: AppTheme.title),
                       ),
                     ),
                     ?trailing,
@@ -46,7 +47,7 @@ class FinancePage extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 6),
-                  Text(subtitle!, style: AppTheme.caption),
+                  Text(context.tr(subtitle!), style: AppTheme.caption),
                 ],
               ],
             ),
@@ -92,7 +93,7 @@ class SurfaceGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(AppTheme.radius),
-    child: ColoredBox(
+    child: Material(
       color: AppTheme.surface,
       child: Column(
         children: [
@@ -119,12 +120,12 @@ class SectionHeading extends StatelessWidget {
         Expanded(
           child: Semantics(
             header: true,
-            child: Text(title, style: AppTheme.section),
+            child: Text(context.tr(title), style: AppTheme.section),
           ),
         ),
         if (detail != null) ...[
           const SizedBox(width: 12),
-          Text(detail!, style: AppTheme.caption),
+          Text(context.tr(detail!), style: AppTheme.caption),
         ],
       ],
     ),
@@ -165,7 +166,7 @@ class FinanceSegments<T extends Object> extends StatelessWidget {
                     horizontal: 4,
                   ),
                   child: Text(
-                    entry.value,
+                    context.tr(entry.value),
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 14),
                   ),
@@ -191,7 +192,7 @@ class FinanceSegments<T extends Object> extends StatelessWidget {
                     horizontal: 4,
                   ),
                   child: Text(
-                    entry.value,
+                    context.tr(entry.value),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
@@ -229,14 +230,18 @@ class FinanceEmptyState extends StatelessWidget {
         Icon(icon, size: 30, color: AppTheme.secondary),
         const SizedBox(height: 16),
         Text(
-          title,
+          context.tr(title),
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
-        Text(message, textAlign: TextAlign.center, style: AppTheme.caption),
+        Text(
+          context.tr(message),
+          textAlign: TextAlign.center,
+          style: AppTheme.caption,
+        ),
         if (onRetry != null)
-          TextButton(onPressed: onRetry, child: const Text('Try again')),
+          TextButton(onPressed: onRetry, child: Text(context.tr('Try again'))),
       ],
     ),
   );

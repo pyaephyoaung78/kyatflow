@@ -158,13 +158,16 @@ class KyatFlowBackupDocument {
   KyatFlowBackupDocument({required this.generatedAt, required this.snapshot});
 
   static const formatName = 'kyatflow-backup';
-  static const formatVersion = 3;
+  static const formatVersion = 5;
   static const minimumSupportedFormatVersion = 1;
 
   final DateTime generatedAt;
   final DatabaseBackupSnapshot snapshot;
 
   int get recordCount =>
+      snapshot.planCount +
+      snapshot.wallets.length +
+      snapshot.walletEvents.length +
       snapshot.categories.length +
       snapshot.transactions.length +
       snapshot.budgets.length +
@@ -176,6 +179,9 @@ class KyatFlowBackupDocument {
     'database_schema_version': DatabaseHelper.databaseVersion,
     'generated_at': generatedAt.toIso8601String(),
     'data': {
+      for (final table in planningTables) table: snapshot.plans[table] ?? [],
+      'wallets': snapshot.wallets,
+      'wallet_events': snapshot.walletEvents,
       'categories': snapshot.categories,
       'transactions': snapshot.transactions,
       'budgets': snapshot.budgets,
@@ -223,6 +229,8 @@ class KyatFlowBackupDocument {
       legacyReference: generatedAt,
       allowLegacyRecurringFields: version == 1,
       hasUuids: version >= 3,
+      hasWallets: version >= 4,
+      hasPlanning: version >= 5,
     );
     final snapshot = validator.snapshot(data);
     return KyatFlowBackupDocument(generatedAt: generatedAt, snapshot: snapshot);
@@ -271,11 +279,14 @@ class _BackupValidator {
     required this.legacyReference,
     required this.allowLegacyRecurringFields,
     required this.hasUuids,
+    required this.hasWallets,
+    required this.hasPlanning,
   });
 
   final DateTime legacyReference;
   final bool allowLegacyRecurringFields;
-  final bool hasUuids;
+  final bool hasUuids, hasWallets, hasPlanning;
+  final _walletIds = <String>{};
   final _uuids = <String>{};
 
   String _uuid(Object? raw, String path) {
@@ -320,6 +331,20 @@ class _BackupValidator {
         'The backup must contain at least one category.',
       );
     }
+    final wallets = hasWallets
+        ? _rows(data['wallets'], 'wallets', _wallet)
+        : [cashWallet];
+    if (!hasWallets) _walletIds.add('cash');
+    if (!_walletIds.contains('cash') ||
+        wallets.where((w) => w['is_default'] == 1).length != 1) {
+      throw const BackupValidationException(
+        'Missing Cash wallet or invalid default wallet.',
+      );
+    }
+    final events = hasWallets
+        ? _rows(data['wallet_events'], 'wallet_events', _event)
+        : <Map<String, Object?>>[];
+    _requireUniqueIds(events, 'wallet_events');
     final transactions = _rows(
       data['transactions'],
       'transactions',
@@ -337,11 +362,77 @@ class _BackupValidator {
     _requireUniqueIds(recurringRules, 'recurring_rules');
     _requireUniqueBudgets(budgets);
     return DatabaseBackupSnapshot(
+      plans: hasPlanning ? _plans(data) : const {},
+      wallets: wallets,
+      walletEvents: events,
       categories: categories,
       transactions: transactions,
       budgets: budgets,
       recurringRules: recurringRules,
     );
+  }
+
+  String _walletRef(Object? raw, String path) {
+    if (raw is! String || !_walletIds.contains(raw)) {
+      throw BackupValidationException('Missing wallet at $path.');
+    }
+    return raw;
+  }
+
+  Map<String, Object?> _wallet(Map<String, Object?> row, String path) {
+    final id = row['id'] == 'cash' ? 'cash' : _uuid(row['id'], path);
+    final opening = integer(row['opening_minor'], path);
+    final flag = integer(row['is_default'], path);
+    if (!_walletIds.add(id) ||
+        !{0, 1}.contains(flag) ||
+        opening < -Money.maxMinor ||
+        opening > Money.maxMinor) {
+      throw BackupValidationException('Invalid wallet at $path.');
+    }
+    return {
+      'id': id,
+      'opening_minor': opening,
+      'name': nonEmptyString(row['name'], path),
+      'is_default': flag,
+    };
+  }
+
+  Map<String, Object?> _event(Map<String, Object?> row, String path) {
+    final from = _walletRef(row['source_id'], path);
+    final to = row['destination_id'] == null
+        ? null
+        : _walletRef(row['destination_id'], path);
+    final amount = integer(row['amount_minor'], path);
+    final fee = integer(row['fee_minor'], path);
+    final category = row['fee_category_id'];
+    final note = row['note'];
+    if (from == to ||
+        amount == 0 ||
+        fee < 0 ||
+        fee > Money.maxMinor ||
+        (to == null
+            ? (fee != 0 ||
+                  amount < -2 * Money.maxMinor ||
+                  amount > 2 * Money.maxMinor)
+            : (amount < 0 || amount > Money.maxMinor)) ||
+        (fee == 0) != (category == null) ||
+        (note != null && note is! String)) {
+      throw BackupValidationException('Invalid wallet movement at $path.');
+    }
+    if (category != null) {
+      _requireCategory(positiveInteger(category, path), 'expense', path);
+    }
+    return {
+      'id': positiveInteger(row['id'], path),
+      'uuid': _uuid(row['uuid'], path),
+      'source_id': from,
+      'destination_id': to,
+      'amount_minor': amount,
+      'fee_minor': fee,
+      'fee_category_id': category,
+      'timestamp': _timestamp(row['timestamp'], path),
+      'note': note,
+    };
   }
 
   Map<String, Object?> _category(Map<String, Object?> row, String path) {
@@ -379,6 +470,7 @@ class _BackupValidator {
     }
     return {
       'id': positiveInteger(row['id'], '$path.id'),
+      'wallet_id': hasWallets ? _walletRef(row['wallet_id'], path) : 'cash',
       if (hasUuids) 'uuid': _uuid(row['uuid'], '$path.uuid'),
       'amount': _money(row['amount'], '$path.amount'),
       'type': type,
@@ -400,10 +492,18 @@ class _BackupValidator {
     if (month < 1 || month > 12 || year < 1 || year > 9999 || alert > 100) {
       throw BackupValidationException('$path contains invalid budget values.');
     }
+    final limit = _money(row['amount_limit'], '$path.amount_limit');
+    final carry = hasPlanning
+        ? integer(row['carried_minor'] ?? 0, '$path.carried_minor')
+        : 0;
+    if (carry < 0 || carry >= Money.positiveMinor(limit)) {
+      throw BackupValidationException('Invalid rollover at $path.');
+    }
     return {
       'id': positiveInteger(row['id'], '$path.id'),
       'category_id': categoryId,
-      'amount_limit': _money(row['amount_limit'], '$path.amount_limit'),
+      'amount_limit': limit,
+      'carried_minor': carry,
       'month': month,
       'year': year,
       'alert_percentage': alert,
@@ -468,9 +568,34 @@ class _BackupValidator {
     if (note != null && note is! String) {
       throw BackupValidationException('$path.note must be text or null.');
     }
+    final manual = hasPlanning ? integer(row['manual'], path) : 0;
+    final once = hasPlanning ? integer(row['once_only'], path) : 0;
+    final reminder = hasPlanning ? row['reminder_days'] : null;
+    final nextAmount = hasPlanning ? row['next_amount_minor'] : null;
+    if (!{0, 1}.contains(manual) ||
+        !{0, 1}.contains(once) ||
+        (reminder != null &&
+            (reminder is! int || !{0, 1, 3, 7}.contains(reminder))) ||
+        (nextAmount != null &&
+            (nextAmount is! int ||
+                nextAmount <= 0 ||
+                nextAmount > Money.maxMinor)) ||
+        (type == 'income' &&
+            (manual != 0 ||
+                once != 0 ||
+                reminder != null ||
+                nextAmount != null))) {
+      throw BackupValidationException('Invalid bill at $path.');
+    }
     return {
+      'manual': manual,
+      'once_only': once,
+      'reminder_days': reminder,
+      'next_amount_minor': nextAmount,
+
       'id': positiveInteger(row['id'], '$path.id'),
       'name': nonEmptyString(row['name'], '$path.name'),
+      'wallet_id': hasWallets ? _walletRef(row['wallet_id'], path) : 'cash',
       if (hasUuids) 'uuid': _uuid(row['uuid'], '$path.uuid'),
       'amount': _money(row['amount'], '$path.amount'),
       'category_id': categoryId,
@@ -482,6 +607,78 @@ class _BackupValidator {
       'is_active': active,
       'note': note,
     };
+  }
+
+  Map<String, List<Map<String, Object?>>> _plans(Map<String, Object?> data) {
+    final goalBalances = <String, int>{};
+    final templates = <String, String>{};
+    final categories = <(String, int)>{};
+    int amount(Object? value, String path, {bool signed = false}) {
+      final n = integer(value, path);
+      if (n == 0 ||
+          n > Money.maxMinor ||
+          n < -Money.maxMinor ||
+          (!signed && n < 0)) {
+        throw BackupValidationException('Invalid amount at $path.');
+      }
+      return n;
+    }
+
+    final goals = _rows(data['goals'], 'goals', (r, path) {
+      final id = _uuid(r['uuid'], path);
+      goalBalances[id] = 0;
+      return {
+        'uuid': id,
+        'name': nonEmptyString(r['name'], path),
+        'icon': nonEmptyString(r['icon'], path),
+        'wallet_id': _walletRef(r['wallet_id'], path),
+        'target_minor': amount(r['target_minor'], path),
+        'deadline': r['deadline'] == null
+            ? null
+            : _timestamp(r['deadline'], path),
+      };
+    });
+    final entries = _rows(data['goal_entries'], 'goal_entries', (r, path) {
+      final id = string(r['goal_id'], path);
+      if (!goalBalances.containsKey(id)) {
+        throw BackupValidationException('Missing goal at $path.');
+      }
+      final delta = amount(r['amount_minor'], path, signed: true);
+      goalBalances[id] = goalBalances[id]! + delta;
+      return {
+        'uuid': _uuid(r['uuid'], path),
+        'goal_id': id,
+        'amount_minor': delta,
+        'timestamp': _timestamp(r['timestamp'], path),
+      };
+    });
+    if (goalBalances.values.any((v) => v < 0 || v > Money.maxMinor)) {
+      throw const BackupValidationException('Invalid goal balance.');
+    }
+    final lines = _rows(data['template_lines'], 'template_lines', (r, path) {
+      final id = string(r['template_id'], path);
+      final name = nonEmptyString(r['name'], path);
+      if (!templates.containsKey(id)) {
+        _uuid(id, path);
+        templates[id] = name;
+      }
+      final category = positiveInteger(r['category_id'], path);
+      _requireCategory(category, 'expense', path);
+      final alert = positiveNumber(r['alert_percentage'], path);
+      if (!categories.add((id, category)) ||
+          templates[id] != name ||
+          alert > 100) {
+        throw BackupValidationException('Invalid template at $path.');
+      }
+      return {
+        'template_id': id,
+        'name': name,
+        'category_id': category,
+        'amount_limit_minor': amount(r['amount_limit_minor'], path),
+        'alert_percentage': alert,
+      };
+    });
+    return {'goals': goals, 'goal_entries': entries, 'template_lines': lines};
   }
 
   void _requireCategory(int id, String type, String path) {

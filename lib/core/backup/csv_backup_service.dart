@@ -111,6 +111,7 @@ class CsvBackupEncoder {
     'timestamp_iso8601',
     'note',
     'amount_limit',
+    'carried_amount',
     'month',
     'year',
     'alert_percentage',
@@ -122,6 +123,16 @@ class CsvBackupEncoder {
     'last_executed_epoch_ms',
     'last_executed_iso8601',
     'is_active',
+    'wallet_id',
+    'destination_id',
+    'fee',
+    'is_default',
+    'manual',
+    'once_only',
+    'reminder_days',
+    'next_amount',
+    'goal_id',
+    'deadline',
   ];
 
   String encode(DatabaseBackupSnapshot snapshot) {
@@ -144,6 +155,7 @@ class CsvBackupEncoder {
       rows.add(
         _row({
           'record_type': 'transaction',
+          'wallet_id': transaction['wallet_id'],
           'id': transaction['id'],
           'type': transaction['type'],
           'amount': transaction['amount'],
@@ -161,6 +173,7 @@ class CsvBackupEncoder {
           'id': budget['id'],
           'category_id': budget['category_id'],
           'amount_limit': budget['amount_limit'],
+          'carried_amount': (budget['carried_minor'] as int? ?? 0) / 100,
           'month': budget['month'],
           'year': budget['year'],
           'alert_percentage': budget['alert_percentage'],
@@ -174,6 +187,13 @@ class CsvBackupEncoder {
       rows.add(
         _row({
           'record_type': 'recurring_rule',
+          'manual': rule['manual'],
+          'once_only': rule['once_only'],
+          'reminder_days': rule['reminder_days'],
+          'next_amount': rule['next_amount_minor'] == null
+              ? null
+              : (rule['next_amount_minor'] as int) / 100,
+          'wallet_id': rule['wallet_id'],
           'id': rule['id'],
           'name': rule['name'],
           'type': rule['type'],
@@ -192,6 +212,55 @@ class CsvBackupEncoder {
           'is_active': rule['is_active'],
         }),
       );
+    }
+    for (final w in snapshot.wallets) {
+      rows.add(
+        _row({
+          'record_type': 'wallet',
+          'wallet_id': w['id'],
+          'name': w['name'],
+          'amount': (w['opening_minor'] as int) / 100,
+          'is_default': w['is_default'],
+        }),
+      );
+    }
+    for (final e in snapshot.walletEvents) {
+      rows.add(
+        _row({
+          'record_type': e['destination_id'] == null
+              ? 'adjustment'
+              : 'transfer',
+          'id': e['id'],
+          'wallet_id': e['source_id'],
+          'destination_id': e['destination_id'],
+          'category_id': e['fee_category_id'],
+          'amount': (e['amount_minor'] as int) / 100,
+          'fee': (e['fee_minor'] as int) / 100,
+          'note': e['note'],
+          'timestamp_epoch_ms': e['timestamp'],
+          'timestamp_iso8601': _iso8601(e['timestamp'] as int),
+        }),
+      );
+    }
+    for (final table in planningTables) {
+      for (final plan
+          in snapshot.plans[table] ?? const <Map<String, Object?>>[]) {
+        final amount = plan['amount_minor'] ?? plan['target_minor'];
+        rows.add(
+          _row({
+            ...plan,
+            'record_type': table,
+            'id': plan['uuid'] ?? plan['template_id'],
+            if (amount != null) 'amount': (amount as int) / 100,
+            if (plan['amount_limit_minor'] != null)
+              'amount_limit': (plan['amount_limit_minor'] as int) / 100,
+            if (plan['deadline'] != null)
+              'deadline': _iso8601(plan['deadline'] as int),
+            if (plan['timestamp'] != null)
+              'timestamp_iso8601': _iso8601(plan['timestamp'] as int),
+          }),
+        );
+      }
     }
     return rows.map(_encodeRow).join('\r\n');
   }

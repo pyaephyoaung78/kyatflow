@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -28,11 +29,11 @@ class _CategoryManagementScreenState
     final categories = ref.watch(managedCategoriesProvider(true));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Categories'),
+        title: Text(context.tr('Categories')),
         actions: [
           IconButton(
             key: const ValueKey('add_category'),
-            tooltip: 'Add category',
+            tooltip: context.tr('Add category'),
             onPressed: () => _openEditor(),
             icon: const Icon(CupertinoIcons.add, size: 23),
           ),
@@ -61,11 +62,13 @@ class _CategoryManagementScreenState
                     onChanged: (value) => setState(() => _type = value),
                     keyPrefix: 'manage_category_type',
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(4, 12, 4, 28),
                     child: Text(
-                      'Archived categories stay on old transactions and reports, '
-                      'but no longer appear when adding a new entry.',
+                      context.tr(
+                        'Archived categories stay on old transactions and reports, '
+                        'but no longer appear when adding a new entry.',
+                      ),
                       style: AppTheme.caption,
                     ),
                   ),
@@ -150,16 +153,25 @@ class _CategoryManagementScreenState
     final action = await showCupertinoModalPopup<_CategoryAction>(
       context: context,
       builder: (context) => CupertinoActionSheet(
-        title: Text(category.name),
+        title: Text(
+          context.categoryLabel(category.name),
+          style: AppTheme.localizedText,
+        ),
         message: Text(
-          category.isArchived
-              ? 'This category is hidden from new transactions.'
-              : 'Choose how you want to manage this category.',
+          context.tr(
+            category.isArchived
+                ? 'This category is hidden from new transactions.'
+                : 'Choose how you want to manage this category.',
+          ),
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, _CategoryAction.edit),
-            child: const Text('Edit category'),
+            child: Text(
+              context.tr('Edit category'),
+              style: AppTheme.localizedText,
+            ),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(
@@ -169,18 +181,24 @@ class _CategoryManagementScreenState
                   : _CategoryAction.archive,
             ),
             child: Text(
-              category.isArchived ? 'Restore category' : 'Archive category',
+              context.tr(
+                category.isArchived ? 'Restore category' : 'Archive category',
+              ),
+              style: AppTheme.localizedText,
             ),
           ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, _CategoryAction.delete),
-            child: const Text('Delete permanently'),
+            child: Text(
+              context.tr('Delete permanently'),
+              style: AppTheme.localizedText,
+            ),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
         ),
       ),
     );
@@ -209,19 +227,27 @@ class _CategoryManagementScreenState
       final confirmed = await showCupertinoDialog<bool>(
         context: context,
         builder: (context) => CupertinoAlertDialog(
-          title: Text('Archive ${category.name}?'),
-          content: const Text(
-            'Old transactions and reports will keep this category. '
-            'It will be hidden when you add a new transaction.',
+          title: Text(
+            context.burmese
+                ? '${context.categoryLabel(category.name)} ကို သိမ်းထားမလား။'
+                : 'Archive ${category.name}?',
+            style: AppTheme.localizedText,
+          ),
+          content: Text(
+            context.tr(
+              'Old transactions and reports will keep this category. '
+              'It will be hidden when you add a new transaction.',
+            ),
+            style: AppTheme.localizedText,
           ),
           actions: [
             CupertinoDialogAction(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
             ),
             CupertinoDialogAction(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Archive'),
+              child: Text(context.tr('Archive'), style: AppTheme.localizedText),
             ),
           ],
         ),
@@ -244,20 +270,28 @@ class _CategoryManagementScreenState
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: Text('Delete ${category.name}?'),
-        content: const Text(
-          'A category can only be deleted when no transactions, budgets, '
-          'or recurring rules use it.',
+        title: Text(
+          context.burmese
+              ? '${context.categoryLabel(category.name)} ကို ဖျက်မလား။'
+              : 'Delete ${category.name}?',
+          style: AppTheme.localizedText,
+        ),
+        content: Text(
+          context.tr(
+            'A category can only be deleted when no transactions, budgets, templates, '
+            'or recurring rules use it.',
+          ),
+          style: AppTheme.localizedText,
         ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.tr('Delete'), style: AppTheme.localizedText),
           ),
         ],
       ),
@@ -279,7 +313,7 @@ class _CategoryManagementScreenState
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(SnackBar(content: Text(context.tr(message))));
   }
 }
 
@@ -318,7 +352,7 @@ class _CategoryGroup extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    category.name,
+                    context.categoryLabel(category.name),
                     style: TextStyle(
                       color: category.isArchived
                           ? AppTheme.secondary
@@ -329,9 +363,12 @@ class _CategoryGroup extends StatelessWidget {
                   ),
                 ),
                 if (category.isArchived)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(right: 10),
-                    child: Text('Archived', style: AppTheme.caption),
+                    child: Text(
+                      context.tr('Archived'),
+                      style: AppTheme.caption,
+                    ),
                   ),
                 const Icon(
                   CupertinoIcons.ellipsis,
@@ -439,9 +476,9 @@ class _CategoryEditorScreenState extends ConsumerState<_CategoryEditorScreen> {
     final editing = widget.initialCategory != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(editing ? 'Edit category' : 'New category'),
+        title: Text(context.tr(editing ? 'Edit category' : 'New category')),
         leading: IconButton(
-          tooltip: 'Cancel',
+          tooltip: context.tr('Cancel'),
           onPressed: _saving ? null : () => Navigator.pop(context),
           icon: const Icon(CupertinoIcons.xmark, size: 20),
         ),
@@ -473,8 +510,8 @@ class _CategoryEditorScreenState extends ConsumerState<_CategoryEditorScreen> {
                   autofocus: !editing,
                   maxLength: 40,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Category name',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Category name'),
                     counterText: '',
                   ),
                   onChanged: (_) => setState(() => _error = null),
@@ -513,7 +550,7 @@ class _CategoryEditorScreenState extends ConsumerState<_CategoryEditorScreen> {
                 if (_error != null) ...[
                   const SizedBox(height: 16),
                   Text(
-                    _error!,
+                    context.tr(_error!),
                     style: const TextStyle(
                       color: AppTheme.expense,
                       fontSize: 13,
@@ -528,7 +565,11 @@ class _CategoryEditorScreenState extends ConsumerState<_CategoryEditorScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     child: _saving
                         ? const CupertinoActivityIndicator(color: Colors.white)
-                        : Text(editing ? 'Save changes' : 'Add category'),
+                        : Text(
+                            context.tr(
+                              editing ? 'Save changes' : 'Add category',
+                            ),
+                          ),
                   ),
                 ),
               ],
@@ -639,7 +680,9 @@ class _ChoiceGrid<T> extends StatelessWidget {
       ),
     );
     final label = tooltipBuilder?.call(value);
-    return label == null ? choice : Tooltip(message: label, child: choice);
+    return label == null
+        ? choice
+        : Tooltip(message: context.tr(label), child: choice);
   }
 }
 

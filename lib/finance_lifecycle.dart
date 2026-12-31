@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'features/planning/reminders.dart';
+import 'core/language.dart';
 import 'core/database/database_helper.dart';
 import 'features/recurring/data/services/recurring_transaction_service.dart';
 import 'features/recurring/presentation/providers/recurring_rule_providers.dart';
@@ -22,6 +24,7 @@ class _FinanceLifecycleState extends ConsumerState<FinanceLifecycle>
     with WidgetsBindingObserver {
   late final DatabaseHelper _database;
   Timer? _timer;
+  final _reminders = BillReminders();
   bool _foreground = true;
   int _generation = 0;
 
@@ -56,6 +59,10 @@ class _FinanceLifecycleState extends ConsumerState<FinanceLifecycle>
   }
 
   Future<void> _schedule() async {
+    if (!mounted) return;
+    unawaited(
+      _reminders.refresh(_database, ref.read(languageProvider) == 'my'),
+    );
     if (!_foreground) return;
     final generation = ++_generation;
     _timer?.cancel();
@@ -74,6 +81,7 @@ class _FinanceLifecycleState extends ConsumerState<FinanceLifecycle>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(languageProvider, (_, _) => unawaited(_schedule()));
     ref.listen(transactionRevisionProvider, (_, _) => unawaited(_schedule()));
     ref.listen(recurringRevisionProvider, (_, _) => unawaited(_schedule()));
     return widget.child;

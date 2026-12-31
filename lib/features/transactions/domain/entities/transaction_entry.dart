@@ -17,6 +17,8 @@ enum TransactionType {
 class TransactionEntry {
   const TransactionEntry({
     required this.id,
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.type,
     required this.categoryId,
@@ -28,6 +30,8 @@ class TransactionEntry {
   });
 
   final int id;
+  final String walletId;
+  final String? walletName;
   final double amount;
   final TransactionType type;
   final int categoryId;
@@ -39,6 +43,8 @@ class TransactionEntry {
 
   TransactionDraft toDraft() {
     return TransactionDraft(
+      walletId: walletId,
+      walletName: walletName,
       amount: amount,
       type: type,
       categoryId: categoryId,
@@ -51,6 +57,8 @@ class TransactionEntry {
 /// Values needed to create or replace a transaction.
 class TransactionDraft {
   const TransactionDraft({
+    this.walletId = 'cash',
+    this.walletName,
     required this.amount,
     required this.type,
     required this.categoryId,
@@ -58,6 +66,8 @@ class TransactionDraft {
     this.note,
   });
 
+  final String walletId;
+  final String? walletName;
   final double amount;
   final TransactionType type;
   final int categoryId;

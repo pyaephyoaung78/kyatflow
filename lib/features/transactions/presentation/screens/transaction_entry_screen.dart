@@ -1,3 +1,6 @@
+import '../../../wallets/wallets_screen.dart';
+import '../../../../core/language.dart';
+import '../../../../core/database/database_helper.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,17 +24,21 @@ class TransactionEntryScreen extends StatefulWidget {
     required this.categories,
     required this.onSubmit,
     this.initialTransaction,
+    this.duplicate = false,
     this.onSaved,
     this.currencyCode = 'Mmk',
     this.clock,
+    this.wallets = const [],
   });
 
   final List<TransactionCategoryOption> categories;
   final TransactionDraftCallback onSubmit;
   final TransactionEntry? initialTransaction;
+  final bool duplicate;
   final VoidCallback? onSaved;
   final String currencyCode;
   final DateTime Function()? clock;
+  final List<Wallet> wallets;
 
   @override
   State<TransactionEntryScreen> createState() => _TransactionEntryScreenState();
@@ -50,6 +57,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
   late String _expression;
   late DateTime _timestamp;
   int? _selectedCategoryId;
+  String? _walletId;
   bool _isSubmitting = false;
   bool _didAttemptSubmit = false;
   String? _amountError;
@@ -62,8 +70,10 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     final initial = widget.initialTransaction;
     _type = initial?.type ?? TransactionType.expense;
     _expression = initial == null ? '' : _editableAmount(initial.amount);
+    _walletId = initial?.walletId;
     _timestamp =
-        initial?.timestamp ?? _withoutSeconds((widget.clock ?? DateTime.now)());
+        (widget.duplicate ? null : initial?.timestamp) ??
+        _withoutSeconds((widget.clock ?? DateTime.now)());
     _selectedCategoryId = initial?.categoryId;
     _noteController.text = initial?.note ?? '';
     _ensureValidCategorySelection();
@@ -109,17 +119,51 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.initialTransaction == null
-              ? 'New transaction'
-              : 'Edit transaction',
+          context.tr(
+            widget.duplicate
+                ? 'Duplicate transaction'
+                : widget.initialTransaction == null
+                ? 'New transaction'
+                : 'Edit transaction',
+          ),
         ),
         leading: Navigator.canPop(context)
             ? IconButton(
-                tooltip: 'Close',
+                tooltip: context.tr('Close'),
                 onPressed: _isSubmitting ? null : () => Navigator.pop(context),
                 icon: const Icon(CupertinoIcons.xmark, size: 20),
               )
             : null,
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('save_transaction'),
+                onPressed: _isSubmitting ? null : _submit,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: _isSubmitting
+                      ? const CupertinoActivityIndicator(color: Colors.white)
+                      : Text(
+                          context.tr(
+                            widget.duplicate ||
+                                    widget.initialTransaction == null
+                                ? 'Save transaction'
+                                : 'Update transaction',
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
       body: SafeArea(
         top: false,
@@ -154,7 +198,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
                         error: _amountError ?? preview.error,
                         currencyCode: widget.currencyCode,
                       ),
-                      const Text('Category', style: AppTheme.caption),
+                      Text(context.tr('Category'), style: AppTheme.caption),
                       const SizedBox(height: 8),
                       _CategorySelector(
                         categories: _availableCategories,
@@ -175,7 +219,15 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
                         _InlineError(message: _categoryError!),
                       ],
                       const SizedBox(height: 16),
-                      const Text('Date & time', style: AppTheme.caption),
+                      if (widget.wallets.length > 1) ...[
+                        WalletSelector(
+                          wallets: widget.wallets,
+                          selected: _walletId,
+                          onChanged: (id) => setState(() => _walletId = id),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      Text(context.tr('Date & time'), style: AppTheme.caption),
                       const SizedBox(height: 8),
                       _TransactionDateTimeSelector(
                         timestamp: _timestamp,
@@ -195,8 +247,8 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
                           maxLines: 3,
                           textCapitalization: TextCapitalization.sentences,
                           style: const TextStyle(fontSize: 15),
-                          decoration: const InputDecoration(
-                            hintText: 'Note (optional)',
+                          decoration: InputDecoration(
+                            hintText: context.tr('Note (optional)'),
                             counterText: '',
                             prefixIcon: Icon(
                               CupertinoIcons.text_alignleft,
@@ -205,33 +257,31 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
                           ),
                           validator: (value) =>
                               (value?.trim().length ?? 0) > 200
-                              ? 'Keep the note under 200 characters'
+                              ? context.tr('Keep the note under 200 characters')
                               : null,
                         ),
                       ),
                       const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          for (final digits in ['000', '500', '1000', '5000'])
+                            Expanded(
+                              child: TextButton(
+                                key: ValueKey('quick_$digits'),
+                                onPressed: () => _handleKeypadInput(digits),
+                                child: Text(
+                                  digits == '000' ? '000' : '+$digits',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                       _Keypad(onKeyPressed: _handleKeypadInput),
                       if (_submitError != null) ...[
                         const SizedBox(height: 12),
                         _InlineError(message: _submitError!),
                       ],
                       const SizedBox(height: 16),
-                      FilledButton(
-                        key: const ValueKey('save_transaction'),
-                        onPressed: _isSubmitting ? null : _submit,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: _isSubmitting
-                              ? const CupertinoActivityIndicator(
-                                  color: Colors.white,
-                                )
-                              : Text(
-                                  widget.initialTransaction == null
-                                      ? 'Save transaction'
-                                      : 'Update transaction',
-                                ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -268,7 +318,24 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     setState(() {
       _amountError = null;
       _submitError = null;
-      if (key == 'backspace') {
+      if (key == '000') {
+        if (_currentOperand.isNotEmpty &&
+            !_currentOperand.contains('.') &&
+            _currentOperand != '0' &&
+            _currentOperand.length <= _maximumOperandDigits - 3 &&
+            _expression.length <= _maximumExpressionLength - 3) {
+          _appendDigit(key);
+        }
+      } else if (key.length >= 3 && key != 'backspace') {
+        final prefix =
+            _expression.isEmpty || _isOperator(_expression.characters.last)
+            ? ''
+            : '+';
+        if (_expression.length + prefix.length + key.length <=
+            _maximumExpressionLength) {
+          _expression += '$prefix$key';
+        }
+      } else if (key == 'backspace') {
         if (_expression.isNotEmpty) {
           _expression = _expression.substring(0, _expression.length - 1);
         }
@@ -290,7 +357,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
       initialDate: _timestamp,
       firstDate: DateTime(1900),
       lastDate: DateTime(2100),
-      helpText: 'Choose transaction date',
+      helpText: context.tr('Choose transaction date'),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -311,7 +378,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     final selected = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_timestamp),
-      helpText: 'Choose transaction time',
+      helpText: context.tr('Choose transaction time'),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -372,6 +439,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
   }
 
   Future<void> _submit() async {
+    if (_isSubmitting) return;
     final formIsValid = _formKey.currentState?.validate() ?? false;
     double? amount;
     String? amountError;
@@ -398,6 +466,7 @@ class _TransactionEntryScreenState extends State<TransactionEntryScreen> {
     try {
       await widget.onSubmit(
         TransactionDraft(
+          walletId: _walletId ?? widget.wallets.firstOrNull?.id ?? 'cash',
           amount: amount!,
           type: _type,
           categoryId: _selectedCategoryId!,
@@ -450,12 +519,14 @@ class RiverpodTransactionEntryScreen extends ConsumerWidget {
     super.key,
     required this.categories,
     this.initialTransaction,
+    this.duplicate = false,
     this.onSaved,
     this.currencyCode = 'Mmk',
   });
 
   final List<TransactionCategoryOption> categories;
   final TransactionEntry? initialTransaction;
+  final bool duplicate;
   final VoidCallback? onSaved;
   final String currencyCode;
 
@@ -463,20 +534,26 @@ class RiverpodTransactionEntryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keep the auto-disposed notifier alive until this form is closed.
     final notifier = ref.watch(transactionStateProvider.notifier);
+    final wallets = ref.watch(walletsProvider);
+    if (!wallets.hasValue) return WalletLoadScreen(state: wallets);
     return TransactionEntryScreen(
+      duplicate: duplicate,
+      wallets: wallets.requireValue,
+      clock: ref.read(databaseHelperProvider).clock,
       categories: categories,
       initialTransaction: initialTransaction,
       currencyCode: currencyCode,
       onSaved: onSaved,
       onSubmit: (draft) async {
         final initial = initialTransaction;
-        if (initial == null) {
+        if (initial == null || duplicate) {
           await notifier.add(draft);
           return;
         }
         await notifier.edit(
           TransactionEntry(
             id: initial.id,
+            walletId: draft.walletId,
             amount: draft.amount,
             type: draft.type,
             categoryId: draft.categoryId,
@@ -502,11 +579,11 @@ class _AmountPanel extends StatelessWidget {
   final String currencyCode;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 24),
+    padding: const EdgeInsets.symmetric(vertical: 12),
     child: Column(
       children: [
         Text(
-          expression,
+          context.tr(expression),
           key: const ValueKey('amount_expression'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -518,7 +595,9 @@ class _AmountPanel extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              '${_formatMoney(value)}${currencyCode.isEmpty ? '' : ' $currencyCode'}',
+              context.tr(
+                '${_formatMoney(value)}${currencyCode.isEmpty ? '' : ' $currencyCode'}',
+              ),
               key: const ValueKey('amount_total'),
               style: const TextStyle(
                 fontSize: 42,
@@ -534,7 +613,7 @@ class _AmountPanel extends StatelessWidget {
         if (error != null) ...[
           const SizedBox(height: 8),
           Text(
-            error!,
+            context.tr(error!),
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppTheme.expense, fontSize: 13),
           ),
@@ -557,8 +636,12 @@ class _CategorySelector extends StatelessWidget {
   final ValueChanged<int> onSelected;
   @override
   Widget build(BuildContext context) {
-    if (categories.isEmpty) return Text(emptyMessage, style: AppTheme.caption);
-    final height = MediaQuery.textScalerOf(context).scale(14) + 32;
+    if (categories.isEmpty) {
+      return Text(context.tr(emptyMessage), style: AppTheme.caption);
+    }
+    final height =
+        MediaQuery.textScalerOf(context).scale(14) +
+        (context.burmese ? 38 : 32);
     return SizedBox(
       height: height,
       child: ListView.separated(
@@ -590,7 +673,7 @@ class _CategorySelector extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      item.name,
+                      context.categoryLabel(item.name),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
@@ -678,10 +761,10 @@ class _DateTimeButton extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: AppTheme.caption),
+              Text(context.tr(label), style: AppTheme.caption),
               const SizedBox(height: 2),
               Text(
-                value,
+                context.tr(value),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -784,7 +867,7 @@ class _InlineError extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: Text(
-      message,
+      context.tr(message),
       style: const TextStyle(color: AppTheme.expense, fontSize: 13),
     ),
   );

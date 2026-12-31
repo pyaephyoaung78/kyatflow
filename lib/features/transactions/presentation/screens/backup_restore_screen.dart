@@ -1,3 +1,4 @@
+import 'package:kyatflow/core/language.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +26,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Backup & restore')),
+    appBar: AppBar(title: Text(context.tr('Backup & restore'))),
     body: SafeArea(
       top: false,
       child: Center(
@@ -35,7 +36,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
-              const SurfaceGroup(
+              SurfaceGroup(
                 separated: false,
                 children: [
                   Padding(
@@ -49,12 +50,17 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                           size: 30,
                         ),
                         SizedBox(height: 14),
-                        Text('Your data stays yours', style: AppTheme.section),
+                        Text(
+                          context.tr('Your data stays yours'),
+                          style: AppTheme.section,
+                        ),
                         SizedBox(height: 7),
                         Text(
-                          'A Kyat Flow backup contains your categories, '
-                          'transactions, budgets, and recurring rules. Anyone with '
-                          'the file can read it. Keep a copy somewhere safe.',
+                          context.tr(
+                            'A Kyat Flow backup contains your categories, '
+                            'wallets, transactions, budgets, rules and financial plans. Anyone with '
+                            'the file can read it. Keep a copy somewhere safe.',
+                          ),
                           style: AppTheme.caption,
                         ),
                       ],
@@ -84,11 +90,13 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                   ),
                 ],
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(4, 14, 4, 0),
                 child: Text(
-                  'Merge keeps your current records and skips duplicates. '
-                  'Replace removes current records and restores the backup exactly.',
+                  context.tr(
+                    'Merge keeps your current records and skips duplicates. '
+                    'Replace removes current records and restores the backup exactly.',
+                  ),
                   style: AppTheme.caption,
                 ),
               ),
@@ -128,7 +136,13 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     try {
       backup = await ref.read(kyatFlowBackupServiceProvider).pickBackup();
     } on BackupValidationException catch (error) {
-      if (mounted) _showMessage(error.message);
+      if (mounted) {
+        _showMessage(
+          context.burmese
+              ? 'အရန်ဖိုင် မမှန်ပါ။ ဖိုင်အမျိုးအစားနှင့် ဗားရှင်းကို စစ်ပါ။'
+              : error.message,
+        );
+      }
     } catch (_) {
       if (mounted) _showMessage('Could not read the selected backup.');
     } finally {
@@ -166,34 +180,48 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     final document = backup.document;
     final snapshot = document.snapshot;
     final generated = document.generatedAt.toLocal();
-    final message =
-        '${backup.fileName}\n'
-        '${formatShortDate(generated)}, ${generated.year} · '
-        '${formatTransactionTime(generated)}\n\n'
-        '${snapshot.transactions.length} transactions · '
-        '${snapshot.categories.length} categories\n'
-        '${snapshot.budgets.length} budgets · '
-        '${snapshot.recurringRules.length} recurring rules';
+    final message = context.burmese
+        ? '${backup.fileName}\n${context.tr(formatFullDate(generated))} · ${context.tr(formatTransactionTime(generated))}\n\n'
+              'ငွေစာရင်း ${snapshot.transactions.length} · အမျိုးအစား ${snapshot.categories.length}\n'
+              'ဘတ်ဂျက် ${snapshot.budgets.length} · ပုံမှန်စာရင်း ${snapshot.recurringRules.length}\n'
+              'ပိုက်ဆံအိတ် ${snapshot.wallets.length} · ငွေလွှဲနှင့် စာရင်းညှိမှု ${snapshot.walletEvents.length}\nစီမံချက်မှတ်တမ်း ${snapshot.planCount}'
+        : '${backup.fileName}\n'
+              '${formatShortDate(generated)}, ${generated.year} · '
+              '${formatTransactionTime(generated)}\n\n'
+              '${snapshot.transactions.length} transactions · '
+              '${snapshot.categories.length} categories\n'
+              '${snapshot.budgets.length} budgets · '
+              '${snapshot.recurringRules.length} recurring rules\n'
+              '${snapshot.wallets.length} wallets · ${snapshot.walletEvents.length} movements\n${snapshot.planCount} planning records';
     return showCupertinoModalPopup<DatabaseRestoreMode>(
       context: context,
       builder: (context) => CupertinoActionSheet(
-        title: const Text('Restore this backup?'),
-        message: Text(message),
+        title: Text(
+          context.tr('Restore this backup?'),
+          style: AppTheme.localizedText,
+        ),
+        message: Text(message, style: AppTheme.localizedText),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, DatabaseRestoreMode.merge),
-            child: const Text('Merge with current data'),
+            child: Text(
+              context.tr('Merge with current data'),
+              style: AppTheme.localizedText,
+            ),
           ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () =>
                 Navigator.pop(context, DatabaseRestoreMode.replace),
-            child: const Text('Replace all current data'),
+            child: Text(
+              context.tr('Replace all current data'),
+              style: AppTheme.localizedText,
+            ),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel'), style: AppTheme.localizedText),
         ),
       ),
     );
@@ -203,20 +231,32 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     return await showCupertinoDialog<bool>(
           context: context,
           builder: (context) => CupertinoAlertDialog(
-            title: const Text('Replace all current data?'),
-            content: const Text(
-              'Your current transactions, categories, budgets, and recurring '
-              'rules will be removed and replaced with the backup.',
+            title: Text(
+              context.tr('Replace all current data?'),
+              style: AppTheme.localizedText,
+            ),
+            content: Text(
+              context.tr(
+                'All current financial data, including wallets and plans, '
+                'will be removed and replaced with the backup.',
+              ),
+              style: AppTheme.localizedText,
             ),
             actions: [
               CupertinoDialogAction(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(
+                  context.tr('Cancel'),
+                  style: AppTheme.localizedText,
+                ),
               ),
               CupertinoDialogAction(
                 isDestructiveAction: true,
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Replace and restore'),
+                child: Text(
+                  context.tr('Replace and restore'),
+                  style: AppTheme.localizedText,
+                ),
               ),
             ],
           ),
@@ -232,12 +272,22 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     return showCupertinoDialog<void>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
-        title: const Text('Restore complete'),
-        content: Text(details),
+        title: Text(
+          context.tr('Restore complete'),
+          style: AppTheme.localizedText,
+        ),
+        content: Text(
+          context.burmese
+              ? (result.mode == DatabaseRestoreMode.replace
+                    ? 'မှတ်တမ်း ${result.recordsAdded} ခု ပြန်ယူပြီးပါပြီ။'
+                    : 'မှတ်တမ်း ${result.recordsAdded} ခု ထည့်ပြီး ${result.skippedRecords} ခု ကျော်ခဲ့သည်။')
+              : details,
+          style: AppTheme.localizedText,
+        ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Done'),
+            child: Text(context.tr('Done'), style: AppTheme.localizedText),
           ),
         ],
       ),
@@ -257,7 +307,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(SnackBar(content: Text(context.tr(message))));
   }
 }
 
@@ -299,7 +349,7 @@ class _BackupActionRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  context.tr(title),
                   style: const TextStyle(
                     color: AppTheme.ink,
                     fontSize: 15,
@@ -307,7 +357,7 @@ class _BackupActionRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(detail, style: AppTheme.caption),
+                Text(context.tr(detail), style: AppTheme.caption),
               ],
             ),
           ),

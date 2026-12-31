@@ -13,6 +13,7 @@ lib/
   core/theme/             # Shared colors, typography, control themes and motion
   core/widgets/           # Page layout, grouped surfaces, filters and routes
   features/budgets/       # Budget domain, SQLite repository, providers, widgets
+  features/planning/      # Bills, local reminders, savings, templates and reports
   features/recurring/     # Local recurring transaction execution service
   features/transactions/
     data/                 # SQLite row models and repository implementation
@@ -100,11 +101,12 @@ Invalid input throws `ArgumentError`; SQLite constraint failures propagate as
 - Date ranges include the start and exclude the end. Results are newest first,
   with ID as the tie-breaker. Indexes cover date, type/date, category/date, and
   category type/name queries. IDs are indexed by their primary keys.
-- Schema version 6 stores amounts and category limits as integer hundredths
+- Schema version 8 stores amounts and category limits as integer hundredths
   (`amount_minor`, `amount_limit_minor`). A value of 12.34 MMK is stored as 1234.
   The calculator uses exact fractions and rounds the final result to two
-  places, with ties away from zero. Public repository values, CSV and backup
-  amounts remain in MMK. Stored amounts must fit in 1–4,503,599,627,370,495
+  places, with ties away from zero. Public repository values, CSV and transaction backup
+  amounts remain in MMK. Wallet opening balances, fees and movements in the
+  JSON backup use integer hundredths. Stored amounts must fit in 1–4,503,599,627,370,495
   hundredths for compatibility with the existing numeric API.
 - Upgrades copy legacy rows in batches inside one transaction, preserve IDs
   and assign UUIDs to transactions and recurring rules. The same rounding
@@ -159,6 +161,31 @@ are rounded to two decimal places. Empty/incomplete expressions, division by
 zero, missing categories, non-positive totals, and notes over 200 characters are
 blocked before a repository write.
 
+## Everyday money management
+
+Open Wallets from the Home wallet icon or Settings. Existing records and
+backups from versions 1–3 use Cash with a zero opening balance. Enter the
+balance from before the first recorded transaction as the opening balance.
+New entries and recurring rules start on the default wallet. Editing an
+existing rule only changes where its future entries are posted.
+
+Transfers are single, reversible movements. The sender must cover both
+principal and fee. Only fees appear in spending, budgets and History.
+Reconcile compares a counted balance with the displayed balance and saves
+only the difference. Adjustments and opening balances affect net worth
+without creating income or spending. Undo a movement from Wallets.
+
+History search covers all dates, including scheduled entries. Search by
+note, wallet, category or amount and tap a result to duplicate it for today.
+Saving creates a new UUID. The + button puts recent categories first and
+offers quick amounts and a triple-zero key.
+
+Choose English or မြန်မာ under Settings → Preferences → Language. The
+preference stays on this device through backup restores. Wallets and
+movements are included in backups. Merge keeps local wallet details for
+matching IDs, including the shared Cash wallet, unless the destination
+still has just the unused starter wallet.
+
 ## Dashboard, ledger, and backup
 
 Home shows the balance through the current instant, month-to-date income
@@ -169,7 +196,7 @@ analytics only once their timestamp arrives. Both edit routes retain the
 original archived category. The Today and Last 7 days filters follow local
 midnight. Explicit date ranges stay fixed.
 
-Settings → Backup & restore creates a version 3 `.kyatflow` JSON file.
+Settings → Backup & restore creates a version 5 `.kyatflow` JSON file.
 Merge preserves local edits when UUIDs match. Two identical purchases with
 different UUIDs remain distinct. Backups from versions 1 and 2 have no UUIDs,
 so Merge pairs equal records one-for-one. Old files cannot reliably distinguish
@@ -177,7 +204,7 @@ unrelated identical records on different devices. Replace restores the file
 as a single database transaction. Keep a separate backup before replacing data.
 
 The dashboard export button creates one UTF-8 `.csv` file containing every row
-from all four SQLite tables. A `record_type` column distinguishes categories from
+from the nine financial tables. A `record_type` column distinguishes categories from
 transactions, allowing unused categories to remain in the backup. Values are
 CSV-escaped and text that could be interpreted as a spreadsheet formula is
 neutralized. Files are written under `kyatflow_exports` in the application
@@ -208,14 +235,42 @@ when either budgets or transactions change.
 Unallocated income is all posted monthly income minus planned category limits.
 It describes the plan. Home reports the available balance separately.
 
-`RecurringTransactionService` checks active rules at launch, on resume, and
+`RecurringTransactionService` checks active automatic rules at launch, on resume, and
 when an active rule is saved or enabled. A foreground timer checks the next
 scheduled entry, recurring due date or local midnight, whichever comes first.
-There is no background worker. Active rules catch up through the current time.
+There is no background worker. Automatic rules catch up through the current time.
 Resuming an overdue paused rule offers a choice to skip dates before today
 or record all missed entries. Each generated entry has a stable UUID derived
 from the rule and occurrence time. Inserts and schedule advancement commit
 together. Repository subscribers refresh after commit.
+
+## Financial planning
+
+Open Financial planning from Settings or the bills link on Home. The 7-day
+and 30-day totals include overdue and repeated payments. The all-bills view
+shows one next payment per schedule. New bills default to manual confirmation.
+Existing recurring expenses stay automatic on upgrade and on older backup
+imports. Marking a bill paid creates an expense today. Skipping it only
+advances the schedule. Editing a single payment preserves the regular amount.
+
+Optional device reminders target 9 AM local time on the due date or 1, 3 or
+7 days before. Android and iOS may delay or suppress delivery. The app queues
+the next 60 distinct reminder dates and refreshes them on launch, resume and
+changes. Notification text omits financial details.
+
+Goals reserve money within one wallet. Contributions and withdrawals have
+their own history and leave ledger totals unchanged. Spending from the wallet
+is still allowed, so the unallocated amount can become negative.
+
+Copy a previous budget or apply a saved template after reviewing each limit.
+Existing limits and archived categories are skipped. Only positive unused
+amounts from completed months are eligible for opt-in rollover. Templates
+and later copies use the underlying limits before rollover.
+
+Monthly comparison shows posted spending, income and net cash flow alongside
+the previous calendar month. The forecast uses the higher of spending
+extrapolated at the current daily pace and spending plus outstanding bills
+and scheduled expenses. It is an estimate. Expected income is separate.
 
 ## Validation
 

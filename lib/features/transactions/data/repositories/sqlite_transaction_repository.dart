@@ -39,6 +39,7 @@ class SqliteTransactionRepository implements TransactionRepository {
       type: transaction.type.databaseValue,
       categoryId: transaction.categoryId,
       timestamp: transaction.timestamp,
+      walletId: transaction.walletId,
       note: transaction.note,
     );
     _publishChange();
@@ -53,6 +54,7 @@ class SqliteTransactionRepository implements TransactionRepository {
       type: transaction.type.databaseValue,
       categoryId: transaction.categoryId,
       timestamp: transaction.timestamp,
+      walletId: transaction.walletId,
       note: transaction.note,
     );
     if (affected == 0) throw TransactionNotFoundException(transaction.id);
